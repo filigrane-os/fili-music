@@ -251,7 +251,7 @@ Item {
             readonly property string artist: info ? (info.artists !== "" ? info.artists : Store.artistName(info.artistId)) : ""
             width: list.width
             height: 44
-            color: current ? FiliTheme.alpha(FiliTheme.accentColor, 0.12) : area.containsMouse ? FiliTheme.alpha(FiliTheme.surfaceHover, 0.5) : "transparent"
+            color: current ? FiliTheme.alpha(FiliTheme.accentColor, 0.12) : area.containsMouse ? FiliTheme.hoverFill : "transparent"
 
             Text {
                 id: number
@@ -362,7 +362,7 @@ Item {
         Rectangle {
             width: parent.width
             height: FiliTheme.borderWidth
-            color: FiliTheme.border
+            color: FiliTheme.divider
         }
         Row {
             anchors.fill: parent
@@ -432,7 +432,7 @@ Item {
                             }
                         }
                     }
-                    Rectangle { anchors.fill: parent; z: -1; color: qbArea.containsMouse && !qb.off ? FiliTheme.alpha(FiliTheme.surfaceHover, 0.5) : "transparent" }
+                    Rectangle { anchors.fill: parent; z: -1; color: qbArea.containsMouse && !qb.off ? FiliTheme.hoverFill : "transparent" }
                     Accessible.role: Accessible.Button
                     Accessible.name: qb.modelData.tip
                 }

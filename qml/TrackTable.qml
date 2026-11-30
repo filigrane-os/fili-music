@@ -117,7 +117,7 @@ Item {
             anchors.bottom: parent.bottom
             width: parent.width
             height: FiliTheme.borderWidth
-            color: FiliTheme.border
+            color: FiliTheme.divider
         }
         Row {
             x: FiliTheme.margin
@@ -209,7 +209,7 @@ Item {
             readonly property bool picked: table.selected[id] === true
             width: list.width
             height: FiliTheme.rowHeight + 4
-            color: picked ? FiliTheme.surfaceHover : mouse.containsMouse ? FiliTheme.alpha(FiliTheme.surfaceHover, 0.5) : "transparent"
+            color: picked ? (mouse.containsMouse ? FiliTheme.selectionHover : FiliTheme.selection) : mouse.containsMouse ? FiliTheme.hoverFill : "transparent"
 
             Row {
                 x: FiliTheme.margin

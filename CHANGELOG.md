@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.5.0
+
+- fili-ui kit v0.9.1 (night ink look): back / forward as the kit's two frameless arrows; the kit's search field; sidebar headings in tracked small capitals with the fold arrow on the right; selected rows and tracks on the neutral selection wash (the playing track keeps the accent); lighter dividers.
+
 ## v0.4.0 (2026-11-26)
 
 - The Window button of the header is the kit's (`fili-ui` v0.7.1): a click maximizes the column (niri's Mod+F) or gives it back its
