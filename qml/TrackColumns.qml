@@ -60,7 +60,7 @@ Item {
             x: second ? width + cols.gutter : 0
             y: (second ? index - cols.split : index) * cols.rowHeight
             radius: FiliTheme.radiusControl
-            color: picked ? FiliTheme.alpha(FiliTheme.accentColor, 0.18) : mouse.containsMouse ? FiliTheme.alpha(FiliTheme.surfaceHover, 0.6) : "transparent"
+            color: picked ? (mouse.containsMouse ? FiliTheme.selectionHover : FiliTheme.selection) : mouse.containsMouse ? FiliTheme.hoverFill : "transparent"
 
             Text {
                 id: num

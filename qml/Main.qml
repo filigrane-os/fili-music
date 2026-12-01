@@ -41,9 +41,9 @@ ApplicationWindow {
     property string message: ""
     property bool failed: false
     property var confirm: null
-    readonly property bool typing: searchInput.activeFocus || prompt.visible || tagEditor.visible
+    readonly property bool typing: searchInput.hasFocus || prompt.visible || tagEditor.visible
     readonly property bool modal: aboutOpen || welcome.visible || prompt.visible || scanner.visible || tagEditor.visible
-    readonly property bool headerShown: showHeader || searchInput.activeFocus || query !== ""
+    readonly property bool headerShown: showHeader || searchInput.hasFocus || query !== ""
     readonly property bool footerShown: showFooter || message !== "" || confirm !== null || scanner.scanning || scanner.fetching
 
     readonly property var views: [
@@ -136,7 +136,7 @@ ApplicationWindow {
         requestActivate();
     }
     function openSearch() {
-        searchInput.forceActiveFocus();
+        searchInput.focusField();
         searchInput.selectAll();
     }
     function newPlaylist(thenAdd) {
@@ -506,7 +506,7 @@ ApplicationWindow {
                 win.confirm = null;
             else if (win.aboutOpen)
                 win.aboutOpen = false;
-            else if (win.query !== "" || searchInput.activeFocus) {
+            else if (win.query !== "" || searchInput.hasFocus) {
                 searchInput.text = "";
                 win.forceActiveFocus();
                 if (win.view === "search")
@@ -526,36 +526,19 @@ ApplicationWindow {
             anchors.bottom: parent.bottom
             width: parent.width
             height: FiliTheme.borderWidth
-            color: FiliTheme.border
+            color: FiliTheme.divider
         }
-        // Back/forward buttons gathered in a capsule
-        Rectangle {
-            x: FiliTheme.margin
-            anchors.verticalCenter: nav.verticalCenter
-            width: nav.width + 2 * FiliTheme.space1 + 2
-            height: 30
-            radius: 8
-            color: FiliTheme.surface
-            border.width: FiliTheme.borderWidth
-            border.color: FiliTheme.border
-        }
-        Row {
+        // Back / forward: two frameless arrow buttons (kit, night ink look)
+        FiliNavCapsule {
             id: nav
-            x: FiliTheme.margin + FiliTheme.space1 + 1
+            x: FiliTheme.margin - FiliTheme.space1
             anchors.verticalCenter: parent.verticalCenter
-            spacing: FiliTheme.space1
-            FiliIconButton {
-                glyph: "\uf053"
-                enabledState: win.canBack
-                onClicked: win.walk(-1)
-                Accessible.name: Fili.tr("Back")
-            }
-            FiliIconButton {
-                glyph: "\uf054"
-                enabledState: win.canForward
-                onClicked: win.walk(1)
-                Accessible.name: Fili.tr("Forward")
-            }
+            backTip: Fili.tr("Back")
+            forwardTip: Fili.tr("Forward")
+            canBack: win.canBack
+            canForward: win.canForward
+            onBack: win.walk(-1)
+            onForward: win.walk(1)
         }
         Text {
             anchors { left: nav.right; leftMargin: FiliTheme.space3 + FiliTheme.space1; right: scanButton.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
@@ -611,53 +594,25 @@ ApplicationWindow {
             visible: Fili.liaAvailable()
             anchors { right: windowButton.visible ? windowButton.left : closeButton.visible ? closeButton.left : parent.right; rightMargin: windowButton.visible || closeButton.visible ? FiliTheme.space1 : FiliTheme.margin; verticalCenter: parent.verticalCenter }
         }
-        Rectangle {
-            id: search
+        // The kit's search field: magnifier, no frame until focused, tinted while a search is shown, × and Esc clear it
+        FiliTextField {
+            id: searchInput
             anchors { right: liaButton.visible ? liaButton.left : windowButton.visible ? windowButton.left : closeButton.visible ? closeButton.left : parent.right; rightMargin: liaButton.visible || windowButton.visible || closeButton.visible ? FiliTheme.space3 : FiliTheme.margin; verticalCenter: parent.verticalCenter }
-            width: 180
-            height: 26
-            radius: FiliTheme.radiusControl
-            color: FiliTheme.surface
-            border.width: FiliTheme.borderWidth
-            border.color: searchInput.activeFocus ? FiliTheme.accentColor : FiliTheme.border
-            Text {
-                anchors { left: parent.left; leftMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
-                visible: searchInput.text === ""
-                text: Fili.tr("Search")
-                font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.size
-                color: FiliTheme.muted
+            width: 200
+            search: true
+            active: win.query !== ""
+            placeholder: Fili.tr("Search")
+            onTextChanged: {
+                win.query = text;
+                if (text !== "" && win.view !== "search")
+                    win.view = "search";
+                else if (text === "" && win.view === "search" && !hasFocus)
+                    win.show("tracks");
             }
-            TextInput {
-                id: searchInput
-                anchors { fill: parent; leftMargin: FiliTheme.space2; rightMargin: searchClear.visible ? 22 : FiliTheme.space2 }
-                verticalAlignment: TextInput.AlignVCenter
-                clip: true
-                font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.size
-                color: FiliTheme.text
-                selectionColor: FiliTheme.surfaceActive
-                selectedTextColor: FiliTheme.text
-                Accessible.name: Fili.tr("Search")
-                onTextChanged: {
-                    win.query = text;
-                    if (text !== "" && win.view !== "search")
-                        win.view = "search";
-                    else if (text === "" && win.view === "search" && !activeFocus)
-                        win.show("tracks");
-                }
-            }
-            Text {
-                id: searchClear
-                anchors { right: parent.right; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
-                visible: searchInput.text !== ""
-                text: "×"
-                font.family: FiliTheme.font
-                font.pixelSize: 16
-                color: FiliTheme.muted
-                MouseArea { anchors { fill: parent; margins: -6 } onClicked: searchInput.text = "" }
-                Accessible.role: Accessible.Button
-                Accessible.name: Fili.tr("Clear")
+            onCleared: {
+                win.forceActiveFocus();
+                if (win.view === "search")
+                    win.show("tracks");
             }
         }
     }
@@ -672,7 +627,7 @@ ApplicationWindow {
             anchors.right: parent.right
             height: parent.height
             width: FiliTheme.borderWidth
-            color: FiliTheme.border
+            color: FiliTheme.divider
         }
         // Sections folded by the user, for the session
         property var folded: ({})
@@ -704,23 +659,27 @@ ApplicationWindow {
                             Rectangle {
                                 anchors { fill: parent; topMargin: FiliTheme.space4 }
                                 radius: FiliTheme.radiusControl
-                                color: headArea.containsMouse ? FiliTheme.alpha(FiliTheme.surfaceHover, 0.5) : "transparent"
+                                color: headArea.containsMouse ? FiliTheme.hoverFill : "transparent"
                             }
+                            // Title in tracked small capitals aligned on the glyphs (fili-ui 0.9, FiliSidebarSection); the fold
+                            // arrow on the right, always while folded, under the pointer otherwise
                             Text {
-                                id: arrow
                                 x: FiliTheme.margin / 2 - (FiliTheme.space2 + 2)
-                                anchors { bottom: parent.bottom; bottomMargin: (FiliTheme.sideRowHeight - height) / 2 }
-                                text: group.open ? "▾" : "▸"
-                                font.pixelSize: FiliTheme.sizeSmall
+                                anchors { right: arrow.visible ? arrow.left : addButton.visible ? addButton.left : parent.right; rightMargin: FiliTheme.space2; bottom: parent.bottom; bottomMargin: (FiliTheme.sideRowHeight - height) / 2 }
+                                text: group.modelData.title.toUpperCase()
+                                elide: Text.ElideRight
+                                font.family: FiliTheme.font
+                                font.pixelSize: FiliTheme.sizeLabel
+                                font.weight: FiliTheme.weightAccent
+                                font.letterSpacing: 1.4
                                 color: FiliTheme.muted
                             }
                             Text {
-                                anchors { left: arrow.right; leftMargin: FiliTheme.space2; right: addButton.visible ? addButton.left : parent.right; rightMargin: FiliTheme.space2; bottom: parent.bottom; bottomMargin: (FiliTheme.sideRowHeight - height) / 2 }
-                                text: group.modelData.title
-                                elide: Text.ElideRight
-                                font.family: FiliTheme.font
+                                id: arrow
+                                visible: headArea.containsMouse || !group.open
+                                anchors { right: addButton.visible ? addButton.left : parent.right; rightMargin: FiliTheme.space2; bottom: parent.bottom; bottomMargin: (FiliTheme.sideRowHeight - height) / 2 }
+                                text: group.open ? "▾" : "▸"
                                 font.pixelSize: FiliTheme.sizeSmall
-                                font.weight: FiliTheme.weightAccent
                                 color: FiliTheme.muted
                             }
                             MouseArea {
@@ -758,7 +717,7 @@ ApplicationWindow {
                                 Rectangle {
                                     anchors { fill: parent; topMargin: 1; bottomMargin: 1 }
                                     radius: FiliTheme.radiusControl
-                                    color: srow.sel || rowArea.containsMouse ? FiliTheme.surfaceHover : "transparent"
+                                    color: srow.sel ? (rowArea.containsMouse ? FiliTheme.selectionHover : FiliTheme.selection) : rowArea.containsMouse ? FiliTheme.hoverFill : "transparent"
                                 }
                                 Text {
                                     id: rowGlyph
@@ -769,7 +728,7 @@ ApplicationWindow {
                                     text: srow.modelData.glyph
                                     font.family: srow.modelData.id === "search" ? FiliTheme.icons : FiliTheme.font
                                     font.pixelSize: srow.modelData.id === "search" ? 14 : 15
-                                    color: srow.sel ? FiliTheme.accentColor : FiliTheme.muted
+                                    color: srow.sel ? FiliTheme.text : FiliTheme.textSecondary
                                 }
                                 Text {
                                     id: rowCount
@@ -847,7 +806,7 @@ ApplicationWindow {
                 anchors.top: parent.top
                 width: parent.width
                 height: FiliTheme.borderWidth
-                color: FiliTheme.border
+                color: FiliTheme.divider
             }
             Column {
                 anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: FiliTheme.space3; rightMargin: FiliTheme.space3; topMargin: FiliTheme.space2 }
@@ -990,7 +949,7 @@ ApplicationWindow {
         Rectangle {
             width: FiliTheme.borderWidth
             height: parent.height
-            color: FiliTheme.border
+            color: FiliTheme.divider
         }
         QueuePanel {
             id: queue
@@ -1004,7 +963,7 @@ ApplicationWindow {
         Rectangle {
             anchors { bottom: controls.top; left: parent.left; right: parent.right }
             height: FiliTheme.borderWidth
-            color: FiliTheme.border
+            color: FiliTheme.divider
         }
         PlayerControls {
             id: controls
@@ -1046,7 +1005,7 @@ ApplicationWindow {
         Rectangle {
             width: parent.width
             height: FiliTheme.borderWidth
-            color: FiliTheme.border
+            color: FiliTheme.divider
         }
         // An inline confirmation takes the whole bar: the action on the right, Cancel to its left
         Item {

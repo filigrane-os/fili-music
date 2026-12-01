@@ -16,7 +16,7 @@ Rectangle {
         anchors.bottom: parent.bottom
         width: parent.width
         height: FiliTheme.borderWidth
-        color: FiliTheme.border
+        color: FiliTheme.divider
     }
     Connections {
         target: Store
