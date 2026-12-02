@@ -251,10 +251,11 @@ impl cxx_qt::Initialize for qobject::Fili {
     fn initialize(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().light = read_light();
         self.as_mut().rust_mut().accent = QString::from(&read_accent());
-        // The settings directory (fili-music.toml, theme.toml written by `fili-theme font|header` or by hand)
-        let qt = self.qt_thread();
-        if let Some(dir) = theme::path().parent() {
-            watch_dir(dir.to_path_buf(), move || {
+        // The settings directory (fili-music.toml, theme.toml written by `fili-theme font|header|use` or by hand) and the
+        // theme folders (a named theme edited in place)
+        for dir in theme::watch_dirs() {
+            let qt = self.qt_thread();
+            watch_dir(dir, move || {
                 qt.queue(|mut f| {
                     let rev = f.settings_rev.wrapping_add(1);
                     f.as_mut().rust_mut().settings_rev = rev;
