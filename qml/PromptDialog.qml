@@ -28,23 +28,12 @@ FiliDialog {
 
     Repeater {
         model: dlg.choices
-        Rectangle {
-            id: ch
+        FiliChoiceRow {
             required property var modelData
             width: dlg.cardWidth - 2 * FiliTheme.space5
-            height: 26
-            radius: FiliTheme.radiusControl
-            color: dlg.choice === modelData.id ? FiliTheme.surfaceActive : chArea.containsMouse ? FiliTheme.surfaceHover : "transparent"
-            Text {
-                anchors { fill: parent; leftMargin: FiliTheme.space2; rightMargin: FiliTheme.space2 }
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-                text: ch.modelData.label
-                font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.sizeList
-                color: FiliTheme.text
-            }
-            MouseArea { id: chArea; anchors.fill: parent; hoverEnabled: true; onClicked: dlg.choice = dlg.choice === ch.modelData.id ? -1 : ch.modelData.id }
+            label: modelData.label
+            selected: dlg.choice === modelData.id
+            onClicked: dlg.choice = dlg.choice === modelData.id ? -1 : modelData.id
         }
     }
     Text {

@@ -215,39 +215,16 @@ Rectangle {
         font.pixelSize: FiliTheme.sizeSmall
         color: FiliTheme.textSecondary
     }
-    component Bar: Rectangle {
-        property real value: 0
+    component Bar: FiliProgressBar {
         width: parent ? parent.width : 0
-        height: 4
-        radius: 2
-        color: FiliTheme.alpha(FiliTheme.muted, 0.35)
-        Rectangle { width: parent.width * Math.min(1, parent.value); height: parent.height; radius: 2; color: FiliTheme.accentColor }
     }
-    component PathField: Rectangle {
-        id: field
-        property alias text: input.text
-        property alias editable: input.enabled
-        property string name: ""
-        signal accepted()
+    component PathField: FiliTextField {
+        property bool editable: true
+        property string name
         width: parent ? parent.width : 0
-        height: 28
-        radius: FiliTheme.radiusControl
-        color: FiliTheme.surface
-        border.width: FiliTheme.borderWidth
-        border.color: input.activeFocus ? FiliTheme.accentColor : FiliTheme.border
-        TextInput {
-            id: input
-            anchors { fill: parent; leftMargin: FiliTheme.space2; rightMargin: FiliTheme.space2 }
-            verticalAlignment: TextInput.AlignVCenter
-            clip: true
-            font.family: FiliTheme.font
-            font.pixelSize: FiliTheme.size
-            color: FiliTheme.text
-            selectionColor: FiliTheme.surfaceActive
-            selectedTextColor: FiliTheme.text
-            Keys.onReturnPressed: field.accepted()
-            Accessible.name: field.name
-        }
+        enabledState: editable
+        readOnly: !editable
+        Accessible.name: name
     }
 
     Rectangle {
