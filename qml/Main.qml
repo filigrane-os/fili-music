@@ -5,6 +5,7 @@
 // Shortcuts: Space play / pause, Ctrl+Left / Ctrl+Right previous / next, Ctrl+F search, Ctrl+1..5 the views, Ctrl+N new playlist,
 // Ctrl+Shift+W window actions, Ctrl+W close.
 import QtQuick
+import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import Fili.Baladeur
 import Fili.UI
@@ -31,7 +32,7 @@ ApplicationWindow {
     property int playlistId: -1
     property var playlists: []
     property string query: ""
-    property bool aboutOpen: false
+    readonly property bool aboutOpen: aboutCard.visible
     property bool showHeader: Fili.header()
     property bool showFooter: Fili.footer()
     property bool windowButtons: Fili.windowButtons()
@@ -41,6 +42,8 @@ ApplicationWindow {
     property string message: ""
     property bool failed: false
     property var confirm: null
+    function showTip(owner, text) { tooltip.show(owner, { text: text }); }
+    function hideTip(owner) { tooltip.hide(owner); }
     readonly property bool typing: searchInput.hasFocus || prompt.visible || tagEditor.visible
     readonly property bool modal: aboutOpen || welcome.visible || prompt.visible || scanner.visible || tagEditor.visible
     readonly property bool headerShown: showHeader || searchInput.hasFocus || query !== ""
@@ -349,7 +352,7 @@ ApplicationWindow {
 
     // ---- Commands: the menu of the fili-bar and the assistant (fili-music ctl) --------------------------------------
     readonly property var actions: ({
-        "about": { on: () => true, run: () => win.aboutOpen = !win.aboutOpen },
+        "about": { on: () => true, run: () => aboutCard.visible ? aboutCard.close() : aboutCard.show() },
         "view-search": { on: () => true, run: () => win.openSearch() },
         "focus-filter": { on: () => !win.modal, run: () => Store.focusFilter() },
         "debug": { on: () => true, run: () => debug.open = !debug.open },
@@ -387,6 +390,7 @@ ApplicationWindow {
         "scan": { on: () => !scanner.scanning, run: arg => arg ? scanner.scanPath(arg) : scanner.open(false) },
         "search": { on: () => true, run: () => win.openSearch() },
         "settings": { on: () => true, run: () => Fili.openSettings() },
+        "toggle-sidebar": { on: () => !win.typing && !win.modal, run: () => sideState.toggle() },
         "toggle-header": { on: () => true, run: () => win.showHeader = !win.showHeader },
         "toggle-footer": { on: () => true, run: () => win.showFooter = !win.showFooter },
         "toggle-window-buttons": { on: () => true, run: () => { win.windowButtons = !win.windowButtons; Fili.setWindowButtons(win.windowButtons); } },
@@ -480,6 +484,9 @@ ApplicationWindow {
     }
 
     // ---- Shortcuts -----------------------------------------------------------------------------------------------
+    // The sidebar folds to a rail of icons below 900 px, or when the user chooses (kept between launches)
+    FiliSidebarState { id: sideState; windowWidth: win.width }
+    Shortcut { sequence: "Ctrl+B"; enabled: !win.typing && !win.modal; onActivated: win.runAction("toggle-sidebar") }
     Shortcut { sequence: "Ctrl+W"; onActivated: win.quit() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Fili.quit() }
     Shortcut { sequence: "Ctrl+F"; onActivated: win.runAction("focus-filter") }
@@ -505,10 +512,10 @@ ApplicationWindow {
             if (win.confirm !== null)
                 win.confirm = null;
             else if (win.aboutOpen)
-                win.aboutOpen = false;
+                aboutCard.close();
             else if (win.query !== "" || searchInput.hasFocus) {
                 searchInput.text = "";
-                win.forceActiveFocus();
+                win.contentItem.forceActiveFocus();
                 if (win.view === "search")
                     win.show("tracks");
             }
@@ -516,89 +523,37 @@ ApplicationWindow {
     }
 
     // ---- Header --------------------------------------------------------------------------------------------------
-    Rectangle {
+    FiliHeader {
         id: toolbar
         width: parent.width
         height: win.headerShown ? FiliTheme.toolbarHeight : 0
         visible: win.headerShown
-        color: FiliTheme.background
-        Rectangle {
-            anchors.bottom: parent.bottom
-            width: parent.width
-            height: FiliTheme.borderWidth
-            color: FiliTheme.divider
-        }
-        // Back / forward: two frameless arrow buttons (kit, night ink look)
-        FiliNavCapsule {
-            id: nav
-            x: FiliTheme.margin - FiliTheme.space1
-            anchors.verticalCenter: parent.verticalCenter
-            backTip: Fili.tr("Back")
-            forwardTip: Fili.tr("Forward")
-            canBack: win.canBack
-            canForward: win.canForward
-            onBack: win.walk(-1)
-            onForward: win.walk(1)
-        }
-        Text {
-            anchors { left: nav.right; leftMargin: FiliTheme.space3 + FiliTheme.space1; right: scanButton.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
-            text: win.viewTitle
-            elide: Text.ElideRight
-            font.family: FiliTheme.font
-            font.pixelSize: FiliTheme.size
-            font.weight: FiliTheme.weightAccent
-            color: FiliTheme.text
-        }
-        // Window buttons at the far right: close, and the panel of window actions (niri only)
-        Rectangle {
-            id: closeButton
-            visible: win.windowButtons
-            anchors { right: parent.right; rightMargin: (toolbar.height - height) / 2; verticalCenter: parent.verticalCenter }
-            width: 28
-            height: 24
-            radius: FiliTheme.radiusControl
-            color: closeArea.pressed ? FiliTheme.danger : closeArea.containsMouse ? FiliTheme.alpha(FiliTheme.danger, 0.75) : "transparent"
-            WindowGlyph {
-                anchors.centerIn: parent
-                kind: "close"
-                width: 16
-                height: 16
-                color: closeArea.containsMouse ? "#ffffff" : FiliTheme.text
+        title: win.viewTitle
+        // What the view lists, as in the other fili-* headers
+        subtitle: win.view === "tracks" ? win.stats.track_count + " " + Fili.tr("tracks") : win.view === "albums" ? win.stats.album_count + " " + Fili.tr("albums") : win.view === "artists" ? win.stats.artist_count + " " + Fili.tr("artists") : ""
+        closeButton: win.windowButtons
+        onCloseRequested: win.quit()
+        leading: [
+            FiliSidebarToggle { side: sideState },
+            FiliNavCapsule {
+                backTip: Fili.tr("Back")
+                forwardTip: Fili.tr("Forward")
+                canBack: win.canBack
+                canForward: win.canForward
+                onBack: win.walk(-1)
+                onForward: win.walk(1)
             }
-            MouseArea {
-                id: closeArea
-                anchors.fill: parent
-                hoverEnabled: true
-                onClicked: win.quit()
-            }
-            Accessible.role: Accessible.Button
-            Accessible.name: Fili.tr("Close window")
-        }
-        FiliWindowButton {
-            id: windowButton
-            visible: win.windowButtons
-            panel: windowPanel
-            anchors { right: closeButton.left; rightMargin: FiliTheme.space1; verticalCenter: parent.verticalCenter }
-        }
+        ]
+        // The library (books on a shelf), not a refresh arrow: it scans the library
         FiliIconButton {
-            id: scanButton
-            anchors { right: search.left; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
-            // The library (books on a shelf), not a refresh arrow: it scans the library
-            glyph: String.fromCodePoint(0xf2f18)
-            size: 18
-            Accessible.name: Fili.tr("Scan the library…")
+            name: "book-open"
+            tip: Fili.tr("Scan the library…")
             onClicked: scanner.open(false)
-        }
-        FiliLiaButton {
-            id: liaButton
-            visible: Fili.liaAvailable()
-            anchors { right: windowButton.visible ? windowButton.left : closeButton.visible ? closeButton.left : parent.right; rightMargin: windowButton.visible || closeButton.visible ? FiliTheme.space1 : FiliTheme.margin; verticalCenter: parent.verticalCenter }
         }
         // The kit's search field: magnifier, no frame until focused, tinted while a search is shown, × and Esc clear it
         FiliTextField {
             id: searchInput
-            anchors { right: liaButton.visible ? liaButton.left : windowButton.visible ? windowButton.left : closeButton.visible ? closeButton.left : parent.right; rightMargin: liaButton.visible || windowButton.visible || closeButton.visible ? FiliTheme.space3 : FiliTheme.margin; verticalCenter: parent.verticalCenter }
-            width: 200
+            Layout.preferredWidth: win.width < 780 ? 160 : 200
             search: true
             active: win.query !== ""
             placeholder: Fili.tr("Search")
@@ -610,252 +565,146 @@ ApplicationWindow {
                     win.show("tracks");
             }
             onCleared: {
-                win.forceActiveFocus();
+                win.contentItem.forceActiveFocus();
                 if (win.view === "search")
                     win.show("tracks");
             }
         }
+        FiliLiaButton { visible: Fili.liaAvailable() }
+        FiliWindowButton {
+            visible: win.windowButtons
+            panel: windowPanel
+        }
     }
 
     // ---- Sidebar -------------------------------------------------------------------------------------------------
-    Rectangle {
+    FiliSidebar {
         id: side
         anchors { top: toolbar.bottom; bottom: debug.top; left: parent.left }
-        width: FiliTheme.sidebarWidth
-        color: FiliTheme.backgroundDeep
-        Rectangle {
-            anchors.right: parent.right
-            height: parent.height
-            width: FiliTheme.borderWidth
-            color: FiliTheme.divider
+        folded: sideState.folded
+
+        FiliSidebarSection {
+            title: Fili.tr("Library")
+            Repeater {
+                model: win.views
+                FiliSidebarRow {
+                    required property var modelData
+                    label: modelData.label
+                    iconName: ({ search: "search", tracks: "list", albums: "grid", artists: "users", genres: "tag" })[modelData.id] || "list"
+                    selected: win.view === modelData.id
+                    onClicked: modelData.id === "search" ? win.openSearch() : win.show(modelData.id)
+                }
+            }
         }
-        // Sections folded by the user, for the session
-        property var folded: ({})
-        readonly property var groups: [
-            { key: "library", title: Fili.tr("Library"), rows: win.views.map(v => ({ id: v.id, label: v.label, glyph: v.glyph })), add: false },
-            { key: "playlists", title: Fili.tr("Playlists"), rows: win.playlists.map(p => ({ id: "pl:" + p.id, label: p.name, glyph: "≡", count: p.tracks.length })), add: true }
-        ]
-        Flickable {
-            id: sideFlick
-            anchors { fill: parent; bottomMargin: scanRow.height; leftMargin: FiliTheme.space2 + 2; rightMargin: FiliTheme.space2 + 2 }
-            clip: true
-            contentHeight: sideColumn.height
-            boundsBehavior: Flickable.StopAtBounds
-            KineticScroll {}
-            Column {
-                id: sideColumn
-                width: parent.width
-                topPadding: FiliTheme.space1
-                Repeater {
-                    model: side.groups
-                    Column {
-                        id: group
-                        required property var modelData
-                        readonly property bool open: side.folded[modelData.key] !== true
-                        width: sideColumn.width
-                        Item {
+        FiliSidebarSection {
+            title: Fili.tr("Playlists")
+            trailing: FiliIconButton {
+                name: "plus"
+                iconSize: 14
+                tip: Fili.tr("New playlist")
+                onClicked: win.newPlaylist()
+            }
+            Repeater {
+                model: win.playlists
+                FiliSidebarRow {
+                    id: plRow
+                    required property var modelData
+                    // The last click, so that a second one in the next moment plays the playlist (double click)
+                    property real clickedAt: 0
+                    label: modelData.name
+                    iconName: "menu"
+                    count: String(modelData.tracks.length)
+                    selected: win.view === "playlist" && win.playlistId === modelData.id
+                    onClicked: {
+                        const now = Date.now();
+                        if (now - clickedAt < Qt.styleHints.mouseDoubleClickInterval)
+                            Store.playNow(modelData.tracks.map(t => t.track_id), 0);
+                        else
+                            win.showPlaylist(modelData.id);
+                        clickedAt = now;
+                    }
+                    onContextRequested: (x, y) => win.openPlaylistMenu(modelData.id, x, y)
+                }
+            }
+        }
+
+        actions: [
+            // Progress of what runs in the background (the scan button is in the header)
+            Item {
+                id: scanRow
+                // Out of the padding of the actions: as wide as the sidebar
+                x: -(FiliTheme.space2 + 2)
+                width: side.width - FiliTheme.borderWidth
+                visible: !side.folded && (scanner.scanning || scanner.fetching)
+                height: visible ? 76 : 0
+                Rectangle {
+                    anchors.top: parent.top
+                    width: parent.width
+                    height: FiliTheme.borderWidth
+                    color: FiliTheme.divider
+                }
+                Column {
+                    anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: FiliTheme.space3; rightMargin: FiliTheme.space3; topMargin: FiliTheme.space2 }
+                    spacing: FiliTheme.space1
+                    Repeater {
+                        model: [
+                            { show: scanner.scanning, label: Fili.tr("Scanning"), value: scanner.scanFraction },
+                            { show: scanner.fetching, label: Fili.tr("Artwork"), value: scanner.artFraction }
+                        ]
+                        Column {
+                            required property var modelData
                             width: parent.width
-                            height: FiliTheme.sideRowHeight + FiliTheme.space4
-                            Rectangle {
-                                anchors { fill: parent; topMargin: FiliTheme.space4 }
-                                radius: FiliTheme.radiusControl
-                                color: headArea.containsMouse ? FiliTheme.hoverFill : "transparent"
-                            }
-                            // Title in tracked small capitals aligned on the glyphs (fili-ui 0.9, FiliSidebarSection); the fold
-                            // arrow on the right, always while folded, under the pointer otherwise
-                            Text {
-                                x: FiliTheme.margin / 2 - (FiliTheme.space2 + 2)
-                                anchors { right: arrow.visible ? arrow.left : addButton.visible ? addButton.left : parent.right; rightMargin: FiliTheme.space2; bottom: parent.bottom; bottomMargin: (FiliTheme.sideRowHeight - height) / 2 }
-                                text: group.modelData.title.toUpperCase()
-                                elide: Text.ElideRight
-                                font.family: FiliTheme.font
-                                font.pixelSize: FiliTheme.sizeLabel
-                                font.weight: FiliTheme.weightAccent
-                                font.letterSpacing: 1.4
-                                color: FiliTheme.muted
-                            }
-                            Text {
-                                id: arrow
-                                visible: headArea.containsMouse || !group.open
-                                anchors { right: addButton.visible ? addButton.left : parent.right; rightMargin: FiliTheme.space2; bottom: parent.bottom; bottomMargin: (FiliTheme.sideRowHeight - height) / 2 }
-                                text: group.open ? "▾" : "▸"
-                                font.pixelSize: FiliTheme.sizeSmall
-                                color: FiliTheme.muted
-                            }
-                            MouseArea {
-                                id: headArea
-                                anchors { fill: parent; topMargin: FiliTheme.space4 }
-                                hoverEnabled: true
-                                onClicked: {
-                                    const next = Object.assign({}, side.folded);
-                                    next[group.modelData.key] = group.open;
-                                    side.folded = next;
-                                }
-                            }
-                            FiliIconButton {
-                                id: addButton
-                                visible: group.modelData.add
-                                anchors { right: parent.right; rightMargin: FiliTheme.space2; bottom: parent.bottom; bottomMargin: (FiliTheme.sideRowHeight - height) / 2 }
-                                glyph: "+"
-                                tip: Fili.tr("New playlist")
-                                onClicked: win.newPlaylist()
-                                Accessible.role: Accessible.Button
-                                Accessible.name: Fili.tr("New playlist")
-                            }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: group.modelData.title
-                        }
-                        Repeater {
-                            model: group.open ? group.modelData.rows : []
-                            Item {
-                                id: srow
-                                required property var modelData
-                                readonly property bool isPlaylist: modelData.id.startsWith("pl:")
-                                readonly property bool sel: isPlaylist ? (win.view === "playlist" && "pl:" + win.playlistId === modelData.id) : win.view === modelData.id
-                                width: group.width
-                                height: FiliTheme.sideRowHeight + 4
-                                Rectangle {
-                                    anchors { fill: parent; topMargin: 1; bottomMargin: 1 }
-                                    radius: FiliTheme.radiusControl
-                                    color: srow.sel ? (rowArea.containsMouse ? FiliTheme.selectionHover : FiliTheme.selection) : rowArea.containsMouse ? FiliTheme.hoverFill : "transparent"
+                            visible: modelData.show
+                            spacing: 2
+                            Row {
+                                width: parent.width
+                                Text {
+                                    width: parent.width - pct.width
+                                    text: modelData.label
+                                    font.family: FiliTheme.font
+                                    font.pixelSize: FiliTheme.sizeSmall
+                                    color: FiliTheme.textSecondary
                                 }
                                 Text {
-                                    id: rowGlyph
-                                    x: FiliTheme.margin / 2 - (FiliTheme.space2 + 2)
-                                    width: 16
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    horizontalAlignment: Text.AlignHCenter
-                                    text: srow.modelData.glyph
-                                    font.family: srow.modelData.id === "search" ? FiliTheme.icons : FiliTheme.font
-                                    font.pixelSize: srow.modelData.id === "search" ? 14 : 15
-                                    color: srow.sel ? FiliTheme.text : FiliTheme.textSecondary
-                                }
-                                Text {
-                                    id: rowCount
-                                    anchors { right: parent.right; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
-                                    text: srow.modelData.count !== undefined ? srow.modelData.count : ""
+                                    id: pct
+                                    text: Math.round(modelData.value * 100) + "%"
                                     font.family: FiliTheme.font
                                     font.pixelSize: FiliTheme.sizeSmall
                                     color: FiliTheme.muted
                                 }
-                                Text {
-                                    anchors { left: rowGlyph.right; leftMargin: FiliTheme.space2; right: rowCount.left; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
-                                    text: srow.modelData.label
-                                    elide: Text.ElideRight
-                                    font.family: FiliTheme.font
-                                    font.pixelSize: FiliTheme.size
-                                    font.weight: srow.sel ? FiliTheme.weightAccent : Font.Normal
-                                    color: FiliTheme.text
-                                }
-                                MouseArea {
-                                    id: rowArea
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                    onClicked: e => {
-                                        if (srow.isPlaylist) {
-                                            const id = Number(srow.modelData.id.slice(3));
-                                            if (e.button === Qt.RightButton) {
-                                                const p = rowArea.mapToItem(null, e.x, e.y);
-                                                const pl = win.playlists.find(x => x.id === id);
-                                                Store.menuRequested(p.x, p.y, [
-                                                    { id: "show", label: Fili.tr("Show tracks") },
-                                                    { id: "play", label: Fili.tr("Play") },
-                                                    { id: "rename", label: Fili.tr("Rename…") },
-                                                    { id: "separator1", separator: true },
-                                                    { id: "delete", label: Fili.tr("Delete playlist") }
-                                                ], act => {
-                                                    if (act === "show") {
-                                                        win.showPlaylist(id);
-                                                    } else if (act === "play")
-                                                        Store.playNow(pl.tracks.map(t => t.track_id), 0);
-                                                    else if (act === "rename")
-                                                        win.renamePlaylist(pl);
-                                                    else if (act === "delete")
-                                                        win.deletePlaylist(pl);
-                                                });
-                                            } else {
-                                                win.showPlaylist(id);
-                                            }
-                                        } else if (srow.modelData.id === "search")
-                                            win.openSearch();
-                                        else
-                                            win.show(srow.modelData.id);
-                                    }
-                                    onDoubleClicked: {
-                                        if (srow.isPlaylist) {
-                                            const pl = win.playlists.find(x => x.id === Number(srow.modelData.id.slice(3)));
-                                            if (pl)
-                                                Store.playNow(pl.tracks.map(t => t.track_id), 0);
-                                        }
-                                    }
-                                }
                             }
+                            FiliProgressBar { width: parent.width; value: modelData.value }
                         }
                     }
                 }
-            }
-        }
-        // Progress of what runs in the background (the scan button is in the header)
-        Item {
-            id: scanRow
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-            visible: scanner.scanning || scanner.fetching
-            height: visible ? 76 : 0
-            Rectangle {
-                anchors.top: parent.top
-                width: parent.width
-                height: FiliTheme.borderWidth
-                color: FiliTheme.divider
-            }
-            Column {
-                anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: FiliTheme.space3; rightMargin: FiliTheme.space3; topMargin: FiliTheme.space2 }
-                spacing: FiliTheme.space1
-                Repeater {
-                    model: [
-                        { show: scanner.scanning, label: Fili.tr("Scanning"), value: scanner.scanFraction },
-                        { show: scanner.fetching, label: Fili.tr("Artwork"), value: scanner.artFraction }
-                    ]
-                    Column {
-                        required property var modelData
-                        width: parent.width
-                        visible: modelData.show
-                        spacing: 2
-                        Row {
-                            width: parent.width
-                            Text {
-                                width: parent.width - pct.width
-                                text: modelData.label
-                                font.family: FiliTheme.font
-                                font.pixelSize: FiliTheme.sizeSmall
-                                color: FiliTheme.textSecondary
-                            }
-                            Text {
-                                id: pct
-                                text: Math.round(modelData.value * 100) + "%"
-                                font.family: FiliTheme.font
-                                font.pixelSize: FiliTheme.sizeSmall
-                                color: FiliTheme.muted
-                            }
-                        }
-                        Rectangle {
-                            width: parent.width
-                            height: 3
-                            radius: 2
-                            color: FiliTheme.alpha(FiliTheme.muted, 0.35)
-                            Rectangle { width: parent.width * modelData.value; height: parent.height; radius: 2; color: FiliTheme.accentColor }
-                        }
-                    }
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: scanner.scanning || scanner.fetching
+                    onClicked: scanner.open(false)
                 }
             }
-            MouseArea {
-                anchors.fill: parent
-                enabled: scanner.scanning || scanner.fetching
-                onClicked: scanner.open(false)
-            }
-        }
+        ]
     }
 
+    function openPlaylistMenu(id, x, y) {
+        const pl = win.playlists.find(p => p.id === id);
+        Store.menuRequested(x, y, [
+            { id: "show", label: Fili.tr("Show tracks") },
+            { id: "play", label: Fili.tr("Play") },
+            { id: "rename", label: Fili.tr("Rename…") },
+            { id: "separator1", separator: true },
+            { id: "delete", label: Fili.tr("Delete playlist") }
+        ], act => {
+            if (act === "show")
+                win.showPlaylist(id);
+            else if (act === "play")
+                Store.playNow(pl.tracks.map(t => t.track_id), 0);
+            else if (act === "rename")
+                win.renamePlaylist(pl);
+            else if (act === "delete")
+                win.deletePlaylist(pl);
+        });
+    }
     function exportPlaylist(pl, text) {
         prompt.mode = "export";
         prompt.payload = text;
@@ -1082,7 +931,7 @@ ApplicationWindow {
     // ---- Window actions, dialogs, About ---------------------------------------------------------------------------
     FiliWindowPanel {
         id: windowPanel
-        anchorRight: width - (toolbar.height - closeButton.height) / 2
+        anchorRight: width - (toolbar.height - 24) / 2
         anchorTop: toolbar.height + 1
     }
     PromptDialog {
@@ -1143,81 +992,13 @@ ApplicationWindow {
         }
     }
 
-    // About card: in front of the window, closed by Esc or a click outside
-    Rectangle {
-        id: about
-        visible: win.aboutOpen
-        anchors.fill: parent
-        z: 300
-        color: FiliTheme.alpha(FiliTheme.background, 0.6)
-        focus: visible
-        MouseArea { anchors.fill: parent; onClicked: win.aboutOpen = false }
-        Rectangle {
-            id: card
-            anchors.centerIn: parent
-            width: Math.min(440, parent.width - 2 * FiliTheme.margin)
-            height: cardColumn.implicitHeight + 2 * FiliTheme.space6
-            radius: FiliTheme.radiusWindow
-            color: FiliTheme.surface
-            border.width: FiliTheme.borderWidth
-            border.color: FiliTheme.border
-            MouseArea { anchors.fill: parent }
-            Column {
-                id: cardColumn
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: FiliTheme.space6 }
-                spacing: FiliTheme.space2
-                Image {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: 72
-                    height: 72
-                    source: "qrc:/qt/qml/Fili/Baladeur/icons/fili-music.svg"
-                    sourceSize: Qt.size(144, 144)
-                }
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Baladeur"
-                    font.family: FiliTheme.font
-                    font.pixelSize: FiliTheme.sizeTitle + 4
-                    font.weight: Font.Light
-                    color: FiliTheme.text
-                }
-                Text {
-                    width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    text: Fili.tr("Plays your music library: albums, artists, genres, playlists and a queue")
-                    font.family: FiliTheme.font
-                    font.pixelSize: FiliTheme.size
-                    color: FiliTheme.textSecondary
-                }
-                Item { width: 1; height: FiliTheme.space2 }
-                Repeater {
-                    model: win.aboutOpen ? JSON.parse(Fili.aboutRows()) : []
-                    Row {
-                        id: aboutRow
-                        required property var modelData
-                        width: cardColumn.width
-                        spacing: FiliTheme.space3
-                        Text {
-                            width: 120
-                            horizontalAlignment: Text.AlignRight
-                            text: aboutRow.modelData[0]
-                            font.family: FiliTheme.font
-                            font.pixelSize: FiliTheme.size
-                            color: FiliTheme.muted
-                        }
-                        Text {
-                            width: parent.width - 120 - FiliTheme.space3
-                            text: aboutRow.modelData[1]
-                            elide: Text.ElideMiddle
-                            font.family: FiliTheme.font
-                            font.pixelSize: FiliTheme.size
-                            color: FiliTheme.text
-                        }
-                    }
-                }
-            }
-        }
+    // The label under a button or a rail entry (the kit calls win.showTip / hideTip)
+    FiliTooltip { id: tooltip; z: 400 }
+    FiliAboutCard {
+        id: aboutCard
+        appName: "Baladeur"
+        tagline: Fili.tr("Plays your music library: albums, artists, genres, playlists and a queue")
+        iconSource: "qrc:/qt/qml/Fili/Baladeur/icons/fili-music.svg"
     }
 
     // ---- Drag and drop: the ghost follows the pointer; dropped on the queue, the tracks are added to it ---------------------

@@ -334,5 +334,8 @@
  "Set invert_queue in the settings (File → Settings…).": "Activez invert_queue dans les réglages (Fichier → Réglages…).",
  "Get started": "Commencer",
  "Filter": "Filtrer",
- "Mute": "Couper le son"
+ "Mute": "Couper le son",
+  "Fold the sidebar to icons": "Réduire la barre latérale en icônes",
+  "Show the sidebar": "Afficher la barre latérale",
+  "Fold Sidebar to Icons": "Réduire la barre latérale en icônes"
 }

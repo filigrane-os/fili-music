@@ -21,6 +21,11 @@
       "exec": "fili-music ctl --pid %pid action toggle-header"
     },
     {
+      "label": "Fold Sidebar to Icons",
+      "keys": "Ctrl+B",
+      "exec": "fili-music ctl --pid %pid action toggle-sidebar"
+    },
+    {
       "label": "Show Status Bar",
       "exec": "fili-music ctl --pid %pid action toggle-footer"
     }

@@ -59,39 +59,45 @@ Item {
         }
     }
 
+    // Name, count and actions stacked: the height follows what they need, so that they never overlap
     Rectangle {
         id: head
         width: parent.width
-        height: 84
+        height: headColumn.implicitHeight + 2 * FiliTheme.space3
         color: FiliTheme.background
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: FiliTheme.borderWidth; color: FiliTheme.border }
-        Text {
+        Column {
+            id: headColumn
             x: FiliTheme.margin
             y: FiliTheme.space3
             width: parent.width - 2 * FiliTheme.margin
-            elide: Text.ElideRight
-            text: view.playlist ? view.playlist.name : ""
-            font.family: FiliTheme.font
-            font.pixelSize: FiliTheme.sizeTitle + 4
-            font.weight: Font.Light
-            color: FiliTheme.text
-        }
-        Text {
-            x: FiliTheme.margin
-            y: FiliTheme.space3 + 30
-            text: tracks.count + " " + Fili.tr("tracks")
-            font.family: FiliTheme.font
-            font.pixelSize: FiliTheme.sizeSmall
-            color: FiliTheme.muted
-        }
-        Row {
-            anchors { left: parent.left; leftMargin: FiliTheme.margin; bottom: parent.bottom; bottomMargin: FiliTheme.space2 }
-            spacing: FiliTheme.space2
-            FiliButton { label: Fili.tr("Play"); primary: true; onClicked: Store.playNow(Store.ids(tracks), 0) }
-            FiliButton { label: Fili.tr("Add to queue"); onClicked: Store.addToQueue(Store.ids(tracks)) }
-            FiliButton { label: Fili.tr("Export as M3U…"); enabled: tracks.count > 0; onClicked: view.exportRequested(view.playlist, view.m3u()) }
-            FiliButton { label: Fili.tr("Rename…"); onClicked: view.renameRequested(view.playlist) }
-            FiliButton { label: Fili.tr("Delete"); onClicked: view.deleteRequested(view.playlist) }
+            spacing: FiliTheme.space1
+            Text {
+                width: parent.width
+                elide: Text.ElideRight
+                text: view.playlist ? view.playlist.name : ""
+                font.family: FiliTheme.font
+                font.pixelSize: FiliTheme.sizeTitle + 4
+                font.weight: Font.Light
+                color: FiliTheme.text
+            }
+            Text {
+                text: tracks.count + " " + Fili.tr("tracks")
+                font.family: FiliTheme.font
+                font.pixelSize: FiliTheme.sizeSmall
+                color: FiliTheme.muted
+            }
+            // The buttons wrap onto a second line in a narrow view rather than leaving it
+            Flow {
+                width: parent.width
+                topPadding: FiliTheme.space2
+                spacing: FiliTheme.space2
+                FiliButton { label: Fili.tr("Play"); primary: true; onClicked: Store.playNow(Store.ids(tracks), 0) }
+                FiliButton { label: Fili.tr("Add to queue"); onClicked: Store.addToQueue(Store.ids(tracks)) }
+                FiliButton { label: Fili.tr("Export as M3U…"); enabled: tracks.count > 0; onClicked: view.exportRequested(view.playlist, view.m3u()) }
+                FiliButton { label: Fili.tr("Rename…"); onClicked: view.renameRequested(view.playlist) }
+                FiliButton { label: Fili.tr("Delete"); onClicked: view.deleteRequested(view.playlist) }
+            }
         }
     }
     TrackTable {

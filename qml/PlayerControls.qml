@@ -148,69 +148,22 @@ Rectangle {
                 }
             }
         }
-        // Progress: a bar that grows on hover, seek by click or drag; moving segments while the track loads
+        // Progress: the kit's seek bar (click or drag; moving segments while the track loads), the times under it
         Item {
             id: progress
             anchors { left: buttons.right; leftMargin: FiliTheme.space4; right: parent.right; verticalCenter: parent.verticalCenter }
             height: 30
-            property real drag: -1
-            readonly property real fraction: drag >= 0 ? drag : (controls.length > 0 ? Math.min(1, controls.position / controls.length) : 0)
-            readonly property bool loading: Store.player.is_loading === true
-            Rectangle {
-                id: bar
-                y: 6
+            FiliSeekBar {
+                id: seekBar
                 width: parent.width
-                height: barArea.containsMouse || progress.drag >= 0 ? 6 : 4
-                radius: 2
-                color: FiliTheme.alpha(FiliTheme.muted, 0.35)
-                clip: true
-                Rectangle {
-                    visible: !progress.loading
-                    width: bar.width * progress.fraction
-                    height: parent.height
-                    radius: 2
-                    color: FiliTheme.accentColor
-                }
-                Item {
-                    visible: progress.loading
-                    anchors.fill: parent
-                    Repeater {
-                        model: Math.max(0, Math.ceil(bar.width / 30) + 2)
-                        Rectangle {
-                            required property int index
-                            width: 20
-                            height: bar.height
-                            radius: 2
-                            color: FiliTheme.alpha(FiliTheme.accentColor, 0.75)
-                            x: index * 30 - 30 + shift
-                            property real shift: 0
-                            NumberAnimation on shift { from: 0; to: 30; duration: 500; loops: Animation.Infinite; running: progress.loading }
-                        }
-                    }
-                }
-            }
-            MouseArea {
-                id: barArea
-                x: 0
-                y: 0
-                width: parent.width
-                height: 18
-                hoverEnabled: true
-                enabled: !progress.loading && controls.length > 0
-                onPressed: e => progress.drag = Math.max(0, Math.min(1, e.x / width))
-                onPositionChanged: e => {
-                    if (pressed)
-                        progress.drag = Math.max(0, Math.min(1, e.x / width));
-                }
-                onReleased: {
-                    if (progress.drag >= 0)
-                        Store.seek(progress.drag * controls.length);
-                    progress.drag = -1;
-                }
+                value: controls.length > 0 ? controls.position / controls.length : 0
+                loading: Store.player.is_loading === true
+                enabledState: controls.length > 0
+                onSeek: v => Store.seek(v * controls.length)
             }
             Text {
                 anchors { left: parent.left; bottom: parent.bottom }
-                text: Store.clockSeconds(progress.drag >= 0 ? progress.drag * controls.length : controls.position)
+                text: Store.clockSeconds(seekBar.drag >= 0 ? seekBar.drag * controls.length : controls.position)
                 font.family: FiliTheme.font
                 font.pixelSize: FiliTheme.sizeLabel
                 color: FiliTheme.muted
