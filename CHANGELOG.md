@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.6.0 (2026-12-03)
+
+- The sidebar is the kit's and folds to a rail: button at the start of the header, Ctrl+B, and by itself below 900 px.
+- The header, About card, progress and seek bars, filters and path fields are the kit's; filters have no frame.
+- Fixed: the buttons of a playlist's header covered its track count; Escape in the search.
+- The theme is read by the kit's shared reader: named themes now reach Baladeur.
+- fili-ui kit v0.17.0.
+
 ## v0.5.0
 
 - fili-ui kit v0.9.1 (night ink look): back / forward as the kit's two frameless arrows; the kit's search field; sidebar headings in tracked small capitals with the fold arrow on the right; selected rows and tracks on the neutral selection wash (the playing track keeps the accent); lighter dividers.
