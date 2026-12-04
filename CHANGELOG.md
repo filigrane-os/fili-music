@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.6.1 (2026-12-04)
+
+- Theme: fili-ui 0.20.0 (the theme's colours by name, secondary and info roles).
+
 ## v0.6.0 (2026-12-03)
 
 - The sidebar is the kit's and folds to a rail: button at the start of the header, Ctrl+B, and by itself below 900 px.
