@@ -291,6 +291,8 @@ ApplicationWindow {
             { id: "playlist", label: Fili.tr("Add to playlist"), children: playlistChoices() },
             { id: "edit", label: Fili.tr("Edit metadata…") }
         ];
+        if (Fili.shareAvailable())
+            items.push({ id: "share", label: Fili.tr("Share…") });
         if (playlistOf !== undefined)
             items.push({ id: "remove", label: Fili.tr("Remove from this playlist") });
         items.push({ id: "separator1", separator: true });
@@ -303,6 +305,8 @@ ApplicationWindow {
                 Store.addNext(ids);
             else if (id === "queue")
                 Store.addToQueue(ids);
+            else if (id === "share")
+                win.share(ids);
             else if (id === "edit")
                 Store.tagEditorRequested(several ? "tracks" : "track", ids);
             else if (id === "pl:new")
@@ -321,6 +325,10 @@ ApplicationWindow {
                 Store.refreshQueue();
             }
         });
+    }
+    // The files of these tracks, offered to the Share sheet
+    function share(ids) {
+        shareSheet.open(ids.map(id => (Store.call("get_track_by_id", [id]) || {}).file_path).filter(p => p));
     }
     function albumMenu(album, x, y) {
         Store.menuRequested(x, y, [
@@ -386,6 +394,7 @@ ApplicationWindow {
         "clear-queue": { on: () => Store.queueIds.length > 0, run: () => Store.clearQueue() },
         "import-playlist": { on: () => true, run: arg => win.importPlaylist(arg) },
         "new-playlist": { on: () => true, run: () => win.newPlaylist() },
+        "share": { on: () => Store.hasTrack && Fili.shareAvailable(), run: () => win.share([Store.currentTrackId]) },
         "edit-metadata": { on: () => Store.hasTrack && !tagEditor.visible, run: () => Store.tagEditorRequested("track", [Store.currentTrackId]) },
         "scan": { on: () => !scanner.scanning, run: arg => arg ? scanner.scanPath(arg) : scanner.open(false) },
         "search": { on: () => true, run: () => win.openSearch() },
@@ -994,6 +1003,7 @@ ApplicationWindow {
 
     // The label under a button or a rail entry (the kit calls win.showTip / hideTip)
     FiliTooltip { id: tooltip; z: 400 }
+    FiliShareSheet { id: shareSheet }
     FiliAboutCard {
         id: aboutCard
         appName: "Baladeur"
