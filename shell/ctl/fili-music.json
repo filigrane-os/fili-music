@@ -192,6 +192,10 @@
       "keys": "Ctrl+N"
     },
     {
+      "name": "share",
+      "label": "Share the Current Track…"
+    },
+    {
       "name": "edit-metadata",
       "label": "Edit Metadata of the Current Track…"
     },
