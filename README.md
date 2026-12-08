@@ -1,5 +1,7 @@
 # Baladeur (fili-music)
 
+<p align="center"><img src="docs/screenshot.png" alt="Baladeur: the tracks of the library and the queue" width="820"></p>
+
 The music player of Filigrane: a Qt Quick window on [tornade-core](https://github.com/tornade-player/tornade-core) (MIT), a
 port of the TornadeUI-macOS interface. The core runs inside the app (a cxx-qt plugin): no daemon.
 
