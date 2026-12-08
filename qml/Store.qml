@@ -285,6 +285,19 @@ QtObject {
             refreshQueue();
         });
     }
+    // Files handed over by Casier or the command line (absolute paths): they replace the queue and the first one plays. A
+    // file that is not new is not imported again; one the core cannot read is told in the footer.
+    function openFiles(paths) {
+        if (!paths || paths.length === 0)
+            return;
+        callAsync("open_files", [JSON.stringify(paths)], d => {
+            Music.tick();
+            refreshQueue();
+            libraryRev++;
+            if (d && d.failed && d.failed.length > 0)
+                notice(Fili.tr("Cannot play: %1").arg(d.failed.map(p => p.split("/").pop()).join(", ")), true);
+        });
+    }
     function addRandom(count) {
         randomCount = count;
         Fili.setUiState("random_count", String(count));

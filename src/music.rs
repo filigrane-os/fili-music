@@ -5,6 +5,7 @@ use std::{
     collections::hash_map::DefaultHasher,
     hash::{Hash, Hasher},
     path::PathBuf,
+    sync::Mutex,
 };
 
 use serde_json::Value;
@@ -148,6 +149,67 @@ fn add_random(count: i64) -> String {
     serde_json::json!({ "success": true, "data": { "count": ids.len() } }).to_string()
 }
 
+// Files given on the command line of the first launch (`fili-music FILE…`, the desktop file's %F): the window takes them
+// once it is ready (take_pending_files), later launches send them to it (`ctl action open`)
+static PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub fn set_pending_files(paths: Vec<String>) {
+    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = paths;
+}
+
+fn take_pending_files() -> String {
+    let paths = std::mem::take(&mut *PENDING.lock().unwrap_or_else(|e| e.into_inner()));
+    serde_json::json!({ "success": true, "data": paths }).to_string()
+}
+
+// The ids of the tracks the library has for these files, in their order (None for a file it does not know)
+fn ids_of_paths(paths: &[String]) -> Result<Vec<Option<i64>>, String> {
+    use rusqlite::{Connection, OpenFlags};
+    let conn = Connection::open_with_flags(library_dir(), OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
+    let mut stmt = conn.prepare("SELECT id FROM tracks WHERE file_path = ?1 ORDER BY id LIMIT 1").map_err(|e| e.to_string())?;
+    Ok(paths.iter().map(|p| stmt.query_row([p], |r| r.get::<_, i64>(0)).ok()).collect())
+}
+
+// Opens audio files (absolute paths, a JSON array) the way Casier or a browser hands them over: they replace the queue and
+// the first one plays. A file the library already has keeps its track (a file under a scanned folder imported again would
+// become a second track of a new source); the others are imported first (the core adds them to its "Imported" playlist).
+// The reply carries the number of tracks queued and the files that could not be read.
+fn open_files(paths: &str) -> String {
+    let Ok(paths) = serde_json::from_str::<Vec<String>>(paths) else {
+        return err("the paths must be a JSON array");
+    };
+    let mut ids = match ids_of_paths(&paths) {
+        Ok(ids) => ids,
+        Err(e) => return err(&e),
+    };
+    let unknown: Vec<&String> = paths.iter().zip(&ids).filter(|(_, id)| id.is_none()).map(|(p, _)| p).collect();
+    if !unknown.is_empty() {
+        let reply = ffi::import_files(&Value::from(unknown.iter().map(|p| p.as_str()).collect::<Vec<_>>()).to_string());
+        if !succeeded(&reply) {
+            return reply;
+        }
+        ids = match ids_of_paths(&paths) {
+            Ok(ids) => ids,
+            Err(e) => return err(&e),
+        };
+    }
+    let failed: Vec<&String> = paths.iter().zip(&ids).filter(|(_, id)| id.is_none()).map(|(p, _)| p).collect();
+    let mut queue: Vec<i64> = Vec::new();
+    for id in ids.iter().flatten() {
+        if !queue.contains(id) {
+            queue.push(*id);
+        }
+    }
+    if !queue.is_empty() {
+        let reply = ffi::set_queue(&Value::from(queue.clone()).to_string());
+        if !succeeded(&reply) {
+            return reply;
+        }
+        ffi::jump_to_queue_index(0);
+    }
+    serde_json::json!({ "success": true, "data": { "count": queue.len(), "failed": failed } }).to_string()
+}
+
 /// One call of the core: `name` of an entry point of tornade-core's FFI, `args` a JSON array
 pub fn dispatch(name: &str, args: &str) -> String {
     let Ok(Value::Array(a)) = serde_json::from_str::<Value>(args) else {
@@ -214,6 +276,8 @@ pub fn dispatch(name: &str, args: &str) -> String {
         "clean_library" => ffi::clean_library(),
         "clear_unavailable_tracks" => ffi::clear_unavailable_tracks(),
         "import_files" => ffi::import_files(text(a,0)),
+        "open_files" => open_files(text(a, 0)),
+        "take_pending_files" => take_pending_files(),
         "fetch_all_artwork" => ffi::fetch_all_artwork(flag(a,0), flag(a,1)),
         "fetch_artist_photos" => ffi::fetch_artist_photos(flag(a,0)),
         "fetch_album_artwork" => ffi::fetch_album_artwork(int(a,0)),

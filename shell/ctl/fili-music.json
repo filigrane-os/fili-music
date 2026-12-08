@@ -111,6 +111,10 @@
       "args": "TRACK_ID"
     },
     {
+      "name": "open",
+      "args": "PATHS_JSON"
+    },
+    {
       "name": "open-album",
       "args": "ALBUM_ID"
     },
