@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0
+
+- Opens audio files: `fili-music FILE…` (and the desktop file, so Casier and the browser) puts them in place of the queue and plays the first one; a second launch hands them to the open window (`ctl action open PATHS_JSON`)
+- A file the library already has keeps its track; the others are imported first
+
 ## 0.8.0
 
 - Share…: send the selected tracks, or the current one, to an application (Facteur, Conversations), by Bluetooth or LocalSend.
