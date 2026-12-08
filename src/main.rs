@@ -52,7 +52,7 @@ fn main() {
         }
         Some("-h" | "--help") => {
             println!(
-                "fili-music {}: Baladeur, the music player of Filigrane\n\nUsage: fili-music [--no-header] [--no-footer]   open the window\n       fili-music ctl [--pid PID] action NAME [ARG] | state | actions",
+                "fili-music {}: Baladeur, the music player of Filigrane\n\nUsage: fili-music [--no-header] [--no-footer] [FILE…]   open the window (the files replace the queue and play)\n       fili-music ctl [--pid PID] action NAME [ARG] | state | actions",
                 env!("CARGO_PKG_VERSION")
             );
             return;
@@ -72,12 +72,19 @@ fn main() {
     // One window: a second launch brings the open one to the front
     // The first instance stays alive when its window is closed (the music goes on, the bar's media module drives it): a
     // later launch shows the hidden window again, or raises the visible one
+    let files = file_args(&args[1..]);
     if let Some(pid) = ctl::windows().first() {
+        if !files.is_empty() {
+            // One line on the socket: the JSON of the paths (serde_json escapes any newline of a name)
+            let list = serde_json::Value::from(files).to_string();
+            let _ = ctl::client(&["--pid".into(), pid.to_string(), "action".into(), "open".into(), list]);
+        }
         if !window::focus_pid(*pid) {
             let _ = ctl::client(&["--pid".into(), pid.to_string(), "action".into(), "show".into()]);
         }
         return;
     }
+    music::set_pending_files(files);
     mpris::start();
     logs::capture_qt();
     let mut app = QGuiApplication::new();
@@ -102,9 +109,61 @@ fn main() {
     }
 }
 
+// The files of the command line (`fili-music FILE…`, %F of the desktop file, file:// URIs too), as absolute paths: the
+// options (--no-header…) are not files, and a file that does not exist is left out
+fn file_args(args: &[String]) -> Vec<String> {
+    args.iter()
+        .filter(|a| !a.starts_with('-'))
+        .map(|a| a.strip_prefix("file://").map(percent_decode).unwrap_or_else(|| a.clone()))
+        .filter_map(|a| std::fs::canonicalize(&a).ok())
+        .filter(|p| p.is_file())
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect()
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Some(b) = std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use std::{collections::HashMap, fs};
+
+    #[test]
+    fn the_files_of_the_command_line_are_absolute_existing_files() {
+        let dir = std::env::temp_dir().join(format!("fili-music-args-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let song = dir.join("a song é.flac");
+        fs::write(&song, b"x").unwrap();
+        let uri = format!("file://{}", song.display().to_string().replace(' ', "%20").replace('é', "%C3%A9"));
+        let args: Vec<String> =
+            vec!["--no-header".into(), song.display().to_string(), uri, dir.display().to_string(), "/nowhere.mp3".into()];
+        let want = fs::canonicalize(&song).unwrap().display().to_string();
+        assert_eq!(super::file_args(&args), vec![want.clone(), want]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn percent_decoding_keeps_what_is_not_an_escape() {
+        assert_eq!(super::percent_decode("/a%20b%C3%A9"), "/a bé");
+        assert_eq!(super::percent_decode("/100%"), "/100%");
+        assert_eq!(super::percent_decode("/x%zz%2"), "/x%zz%2");
+        assert_eq!(super::percent_decode("/é%é"), "/é%é");
+    }
 
     fn read(rel: &str) -> String {
         fs::read_to_string(format!("{}/{rel}", env!("CARGO_MANIFEST_DIR"))).unwrap()

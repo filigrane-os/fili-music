@@ -200,6 +200,8 @@ ApplicationWindow {
         loadStats();
         Store.refreshQueue();
         Music.tick();
+        // `fili-music FILE…`: the files of the command line play
+        Store.openFiles(Store.call("take_pending_files"));
         // First launch: the welcome card, then an empty library starts with the scanner
         if (Fili.uiState("welcomed") !== "1")
             welcome.visible = true;
@@ -374,6 +376,8 @@ ApplicationWindow {
         "view-genres": { on: () => true, run: () => win.show("genres") },
         "play-pause": { on: () => Store.hasTrack || Store.queueIds.length > 0, run: () => Store.togglePlay() },
         "play-track": { on: () => true, run: arg => Store.addAndPlay(Number(arg)) },
+        // `fili-music FILE…` while the window is open: arg is the JSON array of the absolute paths
+        "open": { on: () => true, run: arg => { Store.openFiles(JSON.parse(arg || "[]")); win.reveal(); } },
         "open-album": { on: () => true, run: arg => Store.albumRequested(Number(arg)) },
         "open-artist": { on: () => true, run: arg => Store.artistRequested(Number(arg)) },
         "next": { on: () => Store.hasTrack, run: () => Store.next() },
