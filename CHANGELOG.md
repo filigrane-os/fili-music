@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+
+- When the sound server restarted while nothing played, a dead output kept a whole core busy; it is now harmless and reopens at the next playback.
+
 ## 0.9.0
 
 - Opens audio files: `fili-music FILE…` (and the desktop file, so Casier and the browser) puts them in place of the queue and plays the first one; a second launch hands them to the open window (`ctl action open PATHS_JSON`)
