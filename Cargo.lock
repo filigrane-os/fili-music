@@ -3492,7 +3492,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -3670,7 +3670,7 @@ dependencies = [
 [[package]]
 name = "tornade-core"
 version = "1.6.0"
-source = "git+https://github.com/tornade-player/tornade-core?branch=expose-ffi-rust-api#d5640d6c28f4a1394826e90db7c9795b4b1ba5e3"
+source = "git+https://github.com/tornade-player/tornade-core?branch=expose-ffi-rust-api#6ff3bf1ab89e53fecb3022af730f86e3efee4cde"
 dependencies = [
  "chrono",
  "cpal",
@@ -3982,7 +3982,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
