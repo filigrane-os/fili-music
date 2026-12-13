@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.2
+
+- Fixed: the line under the name ran out of the About card; it now wraps.
+- fili-ui kit 0.35.1.
+
 ## 0.9.1
 
 - When the sound server restarted while nothing played, a dead output kept a whole core busy; it is now harmless and reopens at the next playback.
