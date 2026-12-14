@@ -20,6 +20,15 @@ use zbus::{
 use crate::music::dispatch;
 
 const PATH: &str = "/org/mpris/MediaPlayer2";
+const NAME: &str = "org.mpris.MediaPlayer2.fili_music";
+/// Heartbeat of the thread, and how many of them between two checks of the bus name
+const TICK: Duration = Duration::from_millis(300);
+const NAME_CHECK_EVERY: u32 = 10;
+
+/// Whether the tick number `n` is one where the bus name is claimed again
+fn name_check_due(n: u32) -> bool {
+    n % NAME_CHECK_EVERY == 0
+}
 
 /// What the bus shows, refreshed by the thread of this module
 #[derive(Default, Clone, PartialEq)]
@@ -296,7 +305,7 @@ fn compute(prev: &Shown, state: &Value) -> Shown {
 pub fn start() {
     thread::spawn(|| {
         let conn = match Builder::session()
-            .and_then(|b| b.name("org.mpris.MediaPlayer2.fili_music"))
+            .and_then(|b| b.name(NAME))
             .and_then(|b| b.serve_at(PATH, Root))
             .and_then(|b| b.serve_at(PATH, Player))
             .and_then(|b| b.build())
@@ -307,8 +316,17 @@ pub fn start() {
                 return;
             }
         };
+        let mut tick: u32 = 0;
         loop {
-            thread::sleep(Duration::from_millis(300));
+            thread::sleep(TICK);
+            tick = tick.wrapping_add(1);
+            // The name can be lost (another instance took it, then left): without a new request the player stays invisible
+            // to media keys and `playerctl` until restart. Asking again is a no-op while we own it.
+            if name_check_due(tick) {
+                if let Err(e) = conn.request_name(NAME) {
+                    log::debug!("mpris: name {NAME} not ours yet: {e}");
+                }
+            }
             let Some(state) = STATE.lock().unwrap().clone() else { continue };
             *POSITION_US.lock().unwrap() = (state.get("position").and_then(Value::as_f64).unwrap_or(0.0) * 1e6) as i64;
             let prev = shown();
@@ -348,4 +366,15 @@ pub fn start() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn name_is_claimed_again_every_few_ticks() {
+        assert_eq!((1..=30).filter(|n| name_check_due(*n)).count(), 3);
+        assert!(!name_check_due(1) && name_check_due(NAME_CHECK_EVERY));
+    }
 }

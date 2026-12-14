@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3
+
+- Fixed: media keys, `playerctl` and the bar module found no player when Baladeur had lost its MPRIS bus name (another instance took it and left); the name is now claimed again every few seconds.
+
 ## 0.9.2
 
 - Fixed: the line under the name ran out of the About card; it now wraps.
