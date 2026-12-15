@@ -1,0 +1,3 @@
+allow = "all"
+why = "Looks up the tags and covers of your music (MusicBrainz)."
+why_fr = "Cherche les étiquettes et les pochettes de votre musique (MusicBrainz)."
