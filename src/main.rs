@@ -2,6 +2,9 @@
 // library, the playback and the queue are tornade-core's. `ctl` sends commands to an open window (menu of the fili-bar).
 use fili_ui as _;
 
+// The cxx-qt bridge: its generated glue is unsafe by nature (cxx-qt-build accepts no attribute on the bridge itself, hence
+// on the module); the hand-written code of the file has no unsafe block. The generated constructor returns a Box.
+#[allow(unsafe_code, clippy::unnecessary_box_returns)]
 mod bridge;
 mod ctl;
 mod i18n;
@@ -11,21 +14,29 @@ mod music;
 mod netmount;
 mod theme;
 mod window;
+// The FFI calls without a safe wrapper (libc, a Qt symbol): the only unsafe code outside the cxx-qt bridge
+#[allow(unsafe_code)]
+mod sys;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 
-unsafe extern "C" {
-    // QGuiApplication::setQuitOnLastWindowClosed(bool): static, not wrapped by cxx-qt-lib, already in the linked QtGui
-    #[link_name = "_ZN15QGuiApplication25setQuitOnLastWindowClosedEb"]
-    fn qt_set_quit_on_last_window_closed(quit: bool);
-}
-
-fn quit_on_last_window_closed(quit: bool) {
-    // SAFETY: plain static setter, called once the application object exists
-    unsafe { qt_set_quit_on_last_window_closed(quit) }
+// MusicBrainz rate limits each application by its User-Agent and asks for a name and a way to reach its authors: the
+// generic one of the core is shared by every frontend of Tornade. The core reads it from the environment only.
+#[allow(unsafe_code)]
+fn set_user_agent() {
+    if std::env::var_os("TORNADE_USER_AGENT").is_none() {
+        // SAFETY: called first thing in main, while the program is still single-threaded
+        unsafe {
+            std::env::set_var(
+                "TORNADE_USER_AGENT",
+                format!("Filigrane-Baladeur/{} ( https://github.com/filigrane-os/filigrane )", env!("CARGO_PKG_VERSION")),
+            );
+        }
+    }
 }
 
 fn main() {
+    set_user_agent();
     // The core logs through `log`: RUST_LOG=debug fili-music shows what the player does on stderr; the Debug panel and
     // ~/.local/state/filigrane/logs/fili-music.log keep info and above (FILI_LOG=debug for more)
     logs::init(
@@ -34,17 +45,6 @@ fn main() {
         option_env!("FILI_MUSIC_GIT").unwrap_or(env!("CARGO_PKG_VERSION")),
         theme::setting("debug", "incidents").as_deref() != Some("off"),
     );
-    // MusicBrainz rate limits each application by its User-Agent and asks for a name and a way to reach its authors: the
-    // generic one of the core is shared by every frontend of Tornade. Set here, before any thread exists.
-    if std::env::var_os("TORNADE_USER_AGENT").is_none() {
-        // SAFETY: the program is still single-threaded
-        unsafe {
-            std::env::set_var(
-                "TORNADE_USER_AGENT",
-                format!("Filigrane-Baladeur/{} ( https://github.com/filigrane-os/filigrane )", env!("CARGO_PKG_VERSION")),
-            );
-        }
-    }
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         Some("-V" | "--version") => {
@@ -90,7 +90,7 @@ fn main() {
     logs::capture_qt();
     let mut app = QGuiApplication::new();
     // Closing the window hides it (Main.qml): the player must survive the last window
-    quit_on_last_window_closed(false);
+    sys::quit_on_last_window_closed(false);
     // Wayland app-id (niri rules, fili-music.desktop)
     QGuiApplication::set_desktop_file_name(&QString::from("fili-music"));
     let mut engine = QQmlApplicationEngine::new();
@@ -115,7 +115,7 @@ fn main() {
 fn file_args(args: &[String]) -> Vec<String> {
     args.iter()
         .filter(|a| !a.starts_with('-'))
-        .map(|a| a.strip_prefix("file://").map(percent_decode).unwrap_or_else(|| a.clone()))
+        .map(|a| a.strip_prefix("file://").map_or_else(|| a.clone(), percent_decode))
         .filter_map(|a| std::fs::canonicalize(&a).ok())
         .filter(|p| p.is_file())
         .map(|p| p.to_string_lossy().into_owned())
@@ -127,13 +127,12 @@ fn percent_decode(text: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Some(b) = std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+        if bytes[i] == b'%' && i + 2 < bytes.len()
+            && let Some(b) = std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
                 out.push(b);
                 i += 3;
                 continue;
             }
-        }
         out.push(bytes[i]);
         i += 1;
     }
@@ -204,7 +203,7 @@ mod tests {
         for (i, l) in lines.iter().enumerate() {
             // Declarations of the extern block end with ";" (the functions of the impl blocks end with "{")
             let Some(rest) = l.strip_prefix("fn ").filter(|_| l.ends_with(';')) else { continue };
-            let rust = rest.split('(').next().unwrap_or("");
+            let rust_name = rest.split('(').next().unwrap_or("");
             let mut attrs = Vec::new();
             let mut j = i;
             while j > 0 && lines[j - 1].starts_with("#[") {
@@ -215,20 +214,20 @@ mod tests {
             let camel = {
                 let mut out = String::new();
                 let mut up = false;
-                for c in rust.chars() {
+                for c in rust_name.chars() {
                     if c == '_' {
-                        up = true
+                        up = true;
                     } else if up {
                         out.extend(c.to_uppercase());
-                        up = false
+                        up = false;
                     } else {
-                        out.push(c)
+                        out.push(c);
                     }
                 }
                 out
             };
             let ok = attrs.iter().any(|a| *a == "#[qinvokable]" || a.starts_with("#[qsignal"));
-            exposed.insert(cxx.map(String::from).unwrap_or(camel), ok);
+            exposed.insert(cxx.map_or(camel, String::from), ok);
         }
         for entry in fs::read_dir(format!("{}/qml", env!("CARGO_MANIFEST_DIR"))).unwrap() {
             let path = entry.unwrap().path();
@@ -236,11 +235,10 @@ mod tests {
             for obj in ["Fili.", "Music."] {
                 for (i, _) in text.match_indices(obj) {
                     let name: String = text[i + obj.len()..].chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
-                    if text[i + obj.len() + name.len()..].starts_with('(') {
-                        if let Some(false) = exposed.get(&name) {
+                    if text[i + obj.len() + name.len()..].starts_with('(')
+                        && let Some(false) = exposed.get(&name) {
                             panic!("{}: {obj}{name}() is called but not exposed to QML (missing #[qinvokable])", path.display());
                         }
-                    }
                 }
             }
         }

@@ -18,6 +18,8 @@ use std::{
 
 // An SMB share: the part of a location that gets mounted
 #[derive(Clone, Debug, PartialEq, Eq)]
+// `share` is the SMB word for the shared folder of the host
+#[allow(clippy::struct_field_names)]
 pub struct Share {
     pub host: String,
     pub share: String,
@@ -63,7 +65,7 @@ pub fn gvfs_dir() -> PathBuf {
     let runtime = std::env::var("XDG_RUNTIME_DIR")
         .ok()
         .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| format!("/run/user/{}", unsafe { libc::getuid() }));
+        .unwrap_or_else(|| format!("/run/user/{}", crate::sys::uid()));
     PathBuf::from(runtime).join("gvfs")
 }
 
@@ -72,12 +74,12 @@ fn decode(s: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        let hex = |b: u8| (b as char).to_digit(16);
+        let hex = |b: u8| (b as char).to_digit(16).and_then(|d| u8::try_from(d).ok());
         if bytes[i] == b'%'
             && i + 2 < bytes.len()
             && let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
         {
-            out.push((h * 16 + l) as u8);
+            out.push(h * 16 + l);
             i += 3;
             continue;
         }

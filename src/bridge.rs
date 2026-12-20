@@ -267,11 +267,11 @@ fn ui_store(key: &str, value: &str) {
 
 // State of fili-theme ("light" or "dark"), like FiliTheme.qml of the fili-shell
 fn read_light() -> bool {
-    std::fs::read_to_string(state_dir().join("theme")).map(|t| t.trim() == "light").unwrap_or(false)
+    std::fs::read_to_string(state_dir().join("theme")).is_ok_and(|t| t.trim() == "light")
 }
 
 fn read_accent() -> String {
-    std::fs::read_to_string(state_dir().join("accent")).map(|t| t.trim().to_string()).unwrap_or_else(|_| "default".into())
+    std::fs::read_to_string(state_dir().join("accent")).map_or_else(|_| "default".into(), |t| t.trim().to_string())
 }
 
 pub fn args() -> Vec<String> {
@@ -283,19 +283,11 @@ pub fn args() -> Vec<String> {
 fn watch_dir(dir: PathBuf, then: impl Fn() -> bool + Send + 'static) {
     std::thread::spawn(move || {
         let _ = std::fs::create_dir_all(&dir);
-        let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) else { return };
-        let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
-        if fd < 0
-            || unsafe { libc::inotify_add_watch(fd, c.as_ptr(), libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE) } < 0
-        {
+        let Some(mut events) = crate::sys::inotify(&dir, libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE) else {
             return;
-        }
+        };
         let mut buf = [0u8; 4096];
-        loop {
-            if unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) } <= 0 || !then() {
-                return;
-            }
-        }
+        while matches!(std::io::Read::read(&mut events, &mut buf), Ok(n) if n > 0) && then() {}
     });
 }
 
@@ -345,6 +337,8 @@ impl cxx_qt::Initialize for qobject::Fili {
     }
 }
 
+// QML invokables: cxx-qt exposes them as methods of the object, used or not
+#[expect(clippy::unused_self)]
 impl qobject::Fili {
     pub fn quit(&self) {
         log::info!("quit");
@@ -418,7 +412,7 @@ impl qobject::Fili {
     }
 
     pub fn report_path(&self, kind: &QString) -> QString {
-        let prefix = format!("{}_", kind);
+        let prefix = format!("{kind}_");
         let dir = tornade_core::utils::AppPaths::new().map(|p| p.reports_dir()).ok();
         let newest = dir
             .and_then(|d| std::fs::read_dir(d).ok())
@@ -426,12 +420,12 @@ impl qobject::Fili {
             .flatten()
             .flatten()
             .filter(|e| e.file_name().to_string_lossy().starts_with(&prefix))
-            .max_by_key(|e| e.file_name());
+            .max_by_key(std::fs::DirEntry::file_name);
         QString::from(&newest.map(|e| e.path().display().to_string()).unwrap_or_default())
     }
 
     pub fn logs(&self, since: i32) -> QString {
-        let (seq, entries) = crate::logs::since(since.max(0) as u64);
+        let (seq, entries) = crate::logs::since(u64::from(since.max(0).unsigned_abs()));
         QString::from(&serde_json::json!({ "seq": seq, "entries": entries }).to_string())
     }
 
@@ -566,7 +560,7 @@ impl qobject::Fili {
         std::thread::spawn(move || {
             let json = fili_ui::share::peers(&proto);
             let _ = qt.queue(move |mut f| {
-                f.as_mut().share_peers_ready(&QString::from(&proto), &QString::from(&tag), &QString::from(&json))
+                f.as_mut().share_peers_ready(&QString::from(&proto), &QString::from(&tag), &QString::from(&json));
             });
         });
     }
@@ -616,6 +610,8 @@ pub struct MusicRust {
     last_track: i64,
 }
 
+// QML invokables: cxx-qt exposes them as methods of the object, used or not
+#[expect(clippy::unused_self)]
 impl qobject::Music {
     pub fn call(&self, name: &QString, args: &QString) -> QString {
         QString::from(&music::dispatch(&name.to_string(), &args.to_string()))
