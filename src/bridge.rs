@@ -139,6 +139,42 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "reportProblem"]
         fn report_problem(self: &Fili, text: &QString) -> QString;
+
+        // Network folders (a NAS share, src/netmount.rs). The shares the library needs (the folders of its sources) as
+        // JSON [{uri, label, mounted}]
+        #[qinvokable]
+        #[cxx_name = "networkShares"]
+        fn network_shares(self: &Fili) -> QString;
+        // The address to remember for a folder ("smb://ana@nas/music/Jazz"), "" when it is not on a network share
+        #[qinvokable]
+        #[cxx_name = "networkUri"]
+        fn network_uri(self: &Fili, target: &QString) -> QString;
+        // The local folder of an address or gvfs path while its share is mounted, "" otherwise
+        #[qinvokable]
+        #[cxx_name = "localPath"]
+        fn local_path(self: &Fili, target: &QString) -> QString;
+        // "music on nas": the name of the share of a location for the user
+        #[qinvokable]
+        #[cxx_name = "networkLabel"]
+        fn network_label(self: &Fili, target: &QString) -> QString;
+        // The remembered network locations (JSON array of addresses), and remembering one
+        #[qinvokable]
+        #[cxx_name = "networkLocations"]
+        fn network_locations(self: &Fili) -> QString;
+        #[qinvokable]
+        #[cxx_name = "rememberLocation"]
+        fn remember_location(self: &Fili, target: &QString);
+        // Mounts the share of `target` on a worker thread (user and password may be empty: the keyring's are used), then
+        // shareConnected(target, local path) or shareFailed(target, message, auth: the password is missing or refused)
+        #[qinvokable]
+        #[cxx_name = "connectShare"]
+        fn connect_share(self: &Fili, target: &QString, user: &QString, password: &QString, remember: bool);
+        #[qsignal]
+        #[cxx_name = "shareConnected"]
+        fn share_connected(self: Pin<&mut Fili>, target: &QString, path: &QString);
+        #[qsignal]
+        #[cxx_name = "shareFailed"]
+        fn share_failed(self: Pin<&mut Fili>, target: &QString, message: &QString, auth: bool);
     }
 
     extern "RustQt" {
@@ -183,7 +219,7 @@ use std::{path::PathBuf, pin::Pin};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 
-use crate::{i18n, mpris, music, theme, window};
+use crate::{i18n, mpris, music, netmount, theme, window};
 
 fn home() -> String {
     std::env::var("HOME").unwrap_or_default()
@@ -191,6 +227,11 @@ fn home() -> String {
 
 fn state_dir() -> PathBuf {
     PathBuf::from(std::env::var("XDG_STATE_HOME").unwrap_or_else(|_| format!("{}/.local/state", home()))).join("filigrane")
+}
+
+// The network locations of the library (src/netmount.rs): addresses, never a password
+fn network_file() -> PathBuf {
+    state_dir().join("fili-music-network")
 }
 
 fn ui_file() -> PathBuf {
@@ -422,6 +463,66 @@ impl qobject::Fili {
 
     pub fn lia_available(&self) -> bool {
         std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("fili-ai-daemon").is_file()))
+    }
+
+    pub fn network_shares(&self) -> QString {
+        let gvfs = netmount::gvfs_dir();
+        // Only the library's folders: a remembered location that is no longer scanned does not ask for a password at launch
+        let sources = netmount::source_paths(&music::library_dir());
+        let list: Vec<serde_json::Value> = netmount::needed_shares(&sources, &gvfs)
+            .into_iter()
+            .map(|(s, mounted)| {
+                let label = i18n::trf("%1 on %2", &[&s.share, &s.host]);
+                serde_json::json!({ "uri": s.uri(), "label": label, "mounted": mounted })
+            })
+            .collect();
+        QString::from(&serde_json::Value::from(list).to_string())
+    }
+
+    pub fn network_uri(&self, target: &QString) -> QString {
+        QString::from(&netmount::network_uri(&target.to_string(), &netmount::gvfs_dir()).unwrap_or_default())
+    }
+
+    pub fn local_path(&self, target: &QString) -> QString {
+        QString::from(&netmount::local_path(&target.to_string(), &netmount::gvfs_dir()).unwrap_or_default())
+    }
+
+    pub fn network_label(&self, target: &QString) -> QString {
+        let label = netmount::location(&target.to_string(), &netmount::gvfs_dir())
+            .map(|(s, _)| i18n::trf("%1 on %2", &[&s.share, &s.host]))
+            .unwrap_or_default();
+        QString::from(&label)
+    }
+
+    pub fn network_locations(&self) -> QString {
+        QString::from(&serde_json::Value::from(netmount::read_locations(&network_file())).to_string())
+    }
+
+    pub fn remember_location(&self, target: &QString) {
+        if let Some(uri) = netmount::network_uri(&target.to_string(), &netmount::gvfs_dir()) {
+            netmount::remember_location(&network_file(), &uri);
+        }
+    }
+
+    pub fn connect_share(&self, target: &QString, user: &QString, password: &QString, remember: bool) {
+        let (target, user, password) = (target.to_string(), user.to_string(), password.to_string());
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = netmount::mount_with(&netmount::Tools::system(), &target, &user, &password, remember);
+            let _ = qt.queue(move |mut f| match result {
+                Ok(path) => {
+                    log::info!("connected {target}");
+                    if let Some(uri) = netmount::network_uri(&path, &netmount::gvfs_dir()) {
+                        netmount::remember_location(&network_file(), &uri);
+                    }
+                    f.as_mut().share_connected(&QString::from(&target), &QString::from(&path));
+                }
+                Err(e) => {
+                    log::warn!("cannot connect {target}: {e:?}");
+                    f.as_mut().share_failed(&QString::from(&target), &QString::from(&e.text()), e.asks_password());
+                }
+            });
+        });
     }
 
     pub fn dir_exists(&self, path: &QString) -> bool {

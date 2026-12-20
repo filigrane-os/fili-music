@@ -8,6 +8,8 @@ import Fili.UI
 Rectangle {
     id: dlg
     property bool scanning: false
+    // The folder to scan is on a network share being connected first: its name ("music on nas"), "" otherwise
+    property string connectingTo: ""
     property bool fetching: false
     property var scanProgress: ({ total_files: 0, processed_files: 0, tracks_added: 0, current_file: "" })
     // Progress of the artwork fetch as the core gives it (camelCase), and how it ended
@@ -70,11 +72,33 @@ Rectangle {
         const path = folder.text.trim();
         if (path === "" || scanning)
             return;
-        Fili.setUiState("scan_dir", path);
+        // A network folder is remembered by its address (smb://…), not by the gvfs folder that only exists while it is mounted
+        const uri = Fili.networkUri(path);
+        Fili.setUiState("scan_dir", uri !== "" ? uri : path);
         scanning = true;
         result = "";
         error = "";
         scanProgress = { total_files: 0, processed_files: 0, tracks_added: 0, current_file: "" };
+        connectingTo = uri !== "" && Fili.localPath(path) === "" ? Fili.networkLabel(path) : "";
+        Store.reach(path, local => {
+            const name = connectingTo;
+            connectingTo = "";
+            if (local === "") {
+                scanning = false;
+                error = Fili.tr("Cannot connect to “%1”").arg(name);
+                if (quiet) {
+                    quiet = false;
+                    visible = false;
+                    Store.notice(error, true);
+                }
+                return;
+            }
+            if (uri !== "")
+                Fili.rememberLocation(local);
+            scanLocal(local);
+        });
+    }
+    function scanLocal(path) {
         Store.callAsync("scan_library", [path], d => {
             scanning = false;
             welcome = false;
@@ -304,11 +328,21 @@ Rectangle {
                         Repeater {
                             model: {
                                 const home = Fili.musicDir().replace(/\/[^\/]*$/, "");
-                                return [
+                                const local = [
                                     { name: Fili.tr("Music"), path: Fili.musicDir() },
                                     { name: Fili.tr("Downloads"), path: home + "/Downloads" },
                                     { name: Fili.tr("Documents"), path: home + "/Documents" }
                                 ].filter(f => Fili.dirExists(f.path));
+                                // The network folders already used, mounted or not: a scan connects them first
+                                let network = [];
+                                try {
+                                    network = JSON.parse(Fili.networkLocations());
+                                } catch (e) {}
+                                return local.concat(network.slice(0, 4).map(uri => {
+                                    const sub = uri.replace(/^smb:\/\/[^\/]*\/[^\/]*\/?/, "");
+                                    const tail = sub.split("/").filter(x => x !== "").pop();
+                                    return { name: tail ? Fili.networkLabel(uri) + " › " + decodeURIComponent(tail) : Fili.networkLabel(uri), path: uri };
+                                }));
                             }
                             FiliButton {
                                 required property var modelData
@@ -322,12 +356,12 @@ Rectangle {
                 // Scan progress
                 Block {
                     visible: dlg.scanning || dlg.result !== ""
-                    Heading { text: dlg.scanning ? Fili.tr("Scanning") : Fili.tr("Scan finished") }
-                    Bar { visible: dlg.scanning; value: dlg.scanFraction }
+                    Heading { text: dlg.connectingTo !== "" ? Fili.tr("Connecting") : dlg.scanning ? Fili.tr("Scanning") : Fili.tr("Scan finished") }
+                    Bar { visible: dlg.scanning && dlg.connectingTo === ""; value: dlg.scanFraction }
                     Note {
                         elide: Text.ElideMiddle
                         maximumLineCount: dlg.scanning ? 1 : 3
-                        text: dlg.scanning ? dlg.scanProgress.processed_files + " / " + dlg.scanProgress.total_files + (dlg.scanProgress.current_file ? "  ·  " + dlg.scanProgress.current_file : "") : dlg.result
+                        text: dlg.connectingTo !== "" ? Fili.tr("Connecting to “%1”…").arg(dlg.connectingTo) : dlg.scanning ? dlg.scanProgress.processed_files + " / " + dlg.scanProgress.total_files + (dlg.scanProgress.current_file ? "  ·  " + dlg.scanProgress.current_file : "") : dlg.result
                     }
                 }
                 // M3U import

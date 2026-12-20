@@ -34,6 +34,7 @@ fn main() {
                 "qml/PlayerControls.qml",
                 "qml/PlaylistView.qml",
                 "qml/PromptDialog.qml",
+                "qml/SharePasswordDialog.qml",
                 "qml/QueuePanel.qml",
                 "qml/ScannerDialog.qml",
                 "qml/SearchView.qml",

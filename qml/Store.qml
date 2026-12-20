@@ -76,6 +76,10 @@ QtObject {
     }
     // A call the user asked for (play, next…): a failure is told in the footer
     function act(name, args) {
+        // Playing needs the network folders of the library: a share that is not mounted is connected first, and what was
+        // asked runs again once it is
+        if (playNames.indexOf(name) >= 0 && connectMissing())
+            pendingAct = { name: name, args: args };
         const d = call(name, args);
         if (lastError !== "")
             notice(lastError, true);
@@ -142,6 +146,125 @@ QtObject {
     }
     function touch() {
         settle.restart();
+    }
+
+    // ---- Network folders (NAS shares) ----------------------------------------------------------------------------------
+    // Baladeur mounts the shares of the library itself (Fili.connectShare: gio mount, the password of the keyring shared with
+    // Casier). `connecting` holds the names of the shares being connected ("music on nas"), shown in the footer; `failures`
+    // the ones that failed: {target, label, message}, told in the footer with Retry until the user answers.
+    readonly property var playNames: ["play_track", "jump_to_queue_index", "resume_playback", "next_track", "previous_track"]
+    property var connecting: ({})
+    property var failures: []
+    readonly property string connectingText: {
+        const labels = Object.keys(connecting).map(k => connecting[k].label);
+        return labels.length > 0 ? Fili.tr("Connecting to “%1”…").arg(labels.join(", ")) : "";
+    }
+    property var pendingAct: null
+    // The password dialog is wanted for a share: {target, label, user, message}
+    signal passwordNeeded(string target, string label, string message)
+    // Calls done(path) once the folder `target` (a local path, a smb:// address or a gvfs path) can be read: at once for a
+    // local folder or a mounted share; done("") when the share could not be connected
+    function reach(target, done) {
+        if (Fili.networkUri(target) === "") {
+            done(target);
+            return;
+        }
+        const local = Fili.localPath(target);
+        if (local !== "") {
+            done(local);
+            return;
+        }
+        connectShare(target, done);
+    }
+    // Connects every share the library needs that is not mounted (and not already being connected or failed): true when one is
+    function connectMissing() {
+        let started = false;
+        const list = parse(Fili.networkShares() || "[]");
+        for (const s of (Array.isArray(list) ? list : [])) {
+            if (s.mounted || connecting[s.label] || failures.some(f => f.label === s.label))
+                continue;
+            connectShare(s.uri, null);
+            started = true;
+        }
+        return started;
+    }
+    function connectShare(target, done, user, password, remember) {
+        const label = Fili.networkLabel(target);
+        const c = Object.assign({}, connecting);
+        const entry = c[label] || { label: label, target: target, waiting: [] };
+        if (done)
+            entry.waiting.push({ target: target, done: done });
+        const busy = c[label] !== undefined;
+        c[label] = entry;
+        connecting = c;
+        failures = failures.filter(f => f.label !== label);
+        if (!busy)
+            Fili.connectShare(target, user || "", password || "", remember === true);
+    }
+    // Retry after a failure: the same target again
+    function retryShare(label) {
+        const f = failures.find(x => x.label === label);
+        if (f)
+            connectShare(f.target, null);
+    }
+    function dismissShare(label) {
+        failures = failures.filter(f => f.label !== label);
+    }
+    function takeConnecting(target) {
+        const label = Fili.networkLabel(target);
+        const entry = connecting[label] || { label: label, target: target, waiting: [] };
+        const c = Object.assign({}, connecting);
+        delete c[label];
+        connecting = c;
+        return entry;
+    }
+    readonly property Connections shareLink: Connections {
+        target: Fili
+        function onShareConnected(target, path) {
+            const entry = store.takeConnecting(target);
+            for (const w of entry.waiting)
+                w.done(Fili.localPath(w.target) || path);
+            store.notice(Fili.tr("Connected to “%1”").arg(entry.label), false);
+            // What was asked to play while the share was missing plays now
+            if (Object.keys(store.connecting).length === 0 && store.pendingAct) {
+                const p = store.pendingAct;
+                store.pendingAct = null;
+                if (!store.playing)
+                    store.act(p.name, p.args);
+            }
+        }
+        function onShareFailed(target, message, auth) {
+            const entry = store.takeConnecting(target);
+            if (auth) {
+                // The callers wait on: the dialog connects again with what the user types (or gives up)
+                store.authWaiting = entry;
+                store.passwordNeeded(target, entry.label, message);
+                return;
+            }
+            store.giveUp(entry, message);
+        }
+    }
+    // The share waiting for the password dialog: its callers
+    property var authWaiting: null
+    function passwordGiven(target, user, password, remember) {
+        const entry = authWaiting;
+        authWaiting = null;
+        connectShare(target, null, user, password, remember);
+        if (entry)
+            for (const w of entry.waiting)
+                connectShare(w.target, w.done);
+    }
+    function passwordCancelled(target) {
+        const entry = authWaiting || { label: Fili.networkLabel(target), target: target, waiting: [] };
+        authWaiting = null;
+        giveUp(entry, Fili.tr("Not connected"));
+    }
+    function giveUp(entry, message) {
+        for (const w of entry.waiting)
+            w.done("");
+        if (Object.keys(connecting).length === 0)
+            pendingAct = null;
+        failures = failures.filter(f => f.label !== entry.label).concat([{ target: entry.target, label: entry.label, message: message }]);
     }
 
     // ---- Names and covers ---------------------------------------------------------------------------------------------
