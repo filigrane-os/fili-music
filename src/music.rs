@@ -15,8 +15,15 @@ fn arg(a: &[Value], n: usize) -> Option<&Value> {
     a.get(n)
 }
 
+// A number given as a float is truncated toward zero (saturating): what the interface means by it
+#[allow(clippy::cast_possible_truncation)]
 fn int(a: &[Value], n: usize) -> i64 {
     arg(a, n).and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64))).unwrap_or(0)
+}
+
+// A count or an offset for the core: a negative or too big value saturates to u32::MAX (what `as` gave for -1)
+fn uint(a: &[Value], n: usize) -> u32 {
+    u32::try_from(int(a, n)).unwrap_or(u32::MAX)
 }
 
 fn num(a: &[Value], n: usize) -> f64 {
@@ -47,7 +54,7 @@ fn cache_dir() -> PathBuf {
 
 // Artwork comes from the core as bytes; the interface needs a file to show. The name carries a hash of the bytes, so a
 // changed cover is a new file and no cache needs invalidating.
-fn bytes_reply(kind: &str, id: i64, bytes: Vec<u8>) -> String {
+fn bytes_reply(kind: &str, id: i64, bytes: &[u8]) -> String {
     if bytes.is_empty() {
         return serde_json::json!({ "success": true, "data": "" }).to_string();
     }
@@ -57,7 +64,7 @@ fn bytes_reply(kind: &str, id: i64, bytes: Vec<u8>) -> String {
     let path = dir.join(format!("{kind}-{id}-{:x}.img", h.finish()));
     if !path.exists() {
         let _ = std::fs::create_dir_all(&dir);
-        if std::fs::write(&path, &bytes).is_err() {
+        if std::fs::write(&path, bytes).is_err() {
             return err("cannot write the artwork cache");
         }
     }
@@ -68,7 +75,7 @@ pub fn library_dir() -> String {
     tornade_core::utils::AppPaths::new().map(|p| p.database_path().display().to_string()).unwrap_or_default()
 }
 
-/// The `data` of a get_player_state reply as JSON text, and the id of the current track (0 when none)
+/// The `data` of a `get_player_state` reply as JSON text, and the id of the current track (0 when none)
 pub fn player_state(reply: &str) -> (String, i64) {
     let v: Value = serde_json::from_str(reply).unwrap_or(Value::Null);
     let data = v.get("data").cloned().unwrap_or(Value::Null);
@@ -121,11 +128,12 @@ fn succeeded(reply: &str) -> bool {
 // The whole library in the queue: `replace` puts it in place of the queue and starts the first track, else it goes at the end.
 // The reply carries the number of tracks added.
 fn queue_library(order: &str, replace: bool) -> String {
-    let ids = match library_ids(order, &Default::default(), usize::MAX) {
+    let ids = match library_ids(order, &std::collections::HashSet::default(), usize::MAX) {
         Ok(ids) => ids,
         Err(e) => return err(&e),
     };
-    let json = Value::from(ids.clone()).to_string();
+    // A list of integers always serialises
+    let json = serde_json::to_string(&ids).unwrap_or_default();
     let reply = if replace { ffi::set_queue(&json) } else { ffi::add_tracks_to_queue(&json) };
     if !succeeded(&reply) {
         return reply;
@@ -139,11 +147,11 @@ fn queue_library(order: &str, replace: bool) -> String {
 // `count` random tracks of the library that are not in the queue yet, added at the end of it
 fn add_random(count: i64) -> String {
     let queued = queue_items();
-    let ids = match library_ids("random", &queued, count.clamp(0, 1000) as usize) {
+    let ids = match library_ids("random", &queued, usize::try_from(count.clamp(0, 1000)).unwrap_or(0)) {
         Ok(ids) => ids,
         Err(e) => return err(&e),
     };
-    if !ids.is_empty() && !succeeded(&ffi::add_tracks_to_queue(&Value::from(ids.clone()).to_string())) {
+    if !ids.is_empty() && !succeeded(&ffi::add_tracks_to_queue(&serde_json::to_string(&ids).unwrap_or_default())) {
         return err("the tracks could not be added to the queue");
     }
     serde_json::json!({ "success": true, "data": { "count": ids.len() } }).to_string()
@@ -154,11 +162,11 @@ fn add_random(count: i64) -> String {
 static PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 pub fn set_pending_files(paths: Vec<String>) {
-    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = paths;
+    *PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = paths;
 }
 
 fn take_pending_files() -> String {
-    let paths = std::mem::take(&mut *PENDING.lock().unwrap_or_else(|e| e.into_inner()));
+    let paths = std::mem::take(&mut *PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
     serde_json::json!({ "success": true, "data": paths }).to_string()
 }
 
@@ -201,7 +209,7 @@ fn open_files(paths: &str) -> String {
         }
     }
     if !queue.is_empty() {
-        let reply = ffi::set_queue(&Value::from(queue.clone()).to_string());
+        let reply = ffi::set_queue(&serde_json::to_string(&queue).unwrap_or_default());
         if !succeeded(&reply) {
             return reply;
         }
@@ -223,21 +231,21 @@ pub fn dispatch(name: &str, args: &str) -> String {
         "get_library_stats" => ffi::get_library_stats(),
         "scan_library" => ffi::scan_library(text(a,0)),
         "get_scan_progress" => ffi::get_scan_progress(),
-        "get_tracks_page" => ffi::get_tracks_page(int(a,0) as u32, int(a,1) as u32, text(a,2), text(a,3)),
+        "get_tracks_page" => ffi::get_tracks_page(uint(a, 0), uint(a, 1), text(a,2), text(a,3)),
         "get_track_by_id" => ffi::get_track_by_id(int(a,0)),
         "get_audio_levels" => format!("{{\"success\":true,\"data\":{}}}", ffi::get_audio_levels()),
-        "get_random_tracks" => ffi::get_random_tracks(int(a,0) as u32),
-        "search_tracks" => ffi::search_tracks(text(a,0), int(a,1) as u32),
+        "get_random_tracks" => ffi::get_random_tracks(uint(a, 0)),
+        "search_tracks" => ffi::search_tracks(text(a,0), uint(a, 1)),
         "delete_tracks" => ffi::delete_tracks(text(a,0)),
-        "get_albums_page" => ffi::get_albums_page(int(a,0) as u32, int(a,1) as u32),
+        "get_albums_page" => ffi::get_albums_page(uint(a, 0), uint(a, 1)),
         "get_album_by_id" => ffi::get_album_by_id(int(a,0)),
         "get_album_tracks" => ffi::get_album_tracks(int(a,0)),
-        "get_album_artwork" => bytes_reply("album", int(a,0), ffi::get_album_artwork(int(a,0))),
-        "get_artists_page" => ffi::get_artists_page(int(a,0) as u32, int(a,1) as u32),
+        "get_album_artwork" => bytes_reply("album", int(a,0), &ffi::get_album_artwork(int(a,0))),
+        "get_artists_page" => ffi::get_artists_page(uint(a, 0), uint(a, 1)),
         "get_artist_by_id" => ffi::get_artist_by_id(int(a,0)),
         "get_artist_albums" => ffi::get_artist_albums(int(a,0)),
         "get_genres" => ffi::get_genres(),
-        "search_genres" => ffi::search_genres(text(a,0), int(a,1) as u32),
+        "search_genres" => ffi::search_genres(text(a,0), uint(a, 1)),
         "get_genre_tracks" => ffi::get_genre_tracks(int(a,0)),
         "get_genre_artists" => ffi::get_genre_artists(int(a,0)),
         "get_similar_artists" => ffi::get_similar_artists(int(a,0)),
@@ -283,8 +291,8 @@ pub fn dispatch(name: &str, args: &str) -> String {
         "fetch_album_artwork" => ffi::fetch_album_artwork(int(a,0)),
         "get_artwork_fetch_progress" => ffi::get_artwork_fetch_progress(),
         "cancel_artwork_fetch" => ffi::cancel_artwork_fetch(),
-        "get_album_artwork_with_online" => bytes_reply("album", int(a,0), ffi::get_album_artwork_with_online(int(a,0))),
-        "get_artist_photo" => bytes_reply("artist", int(a,0), ffi::get_artist_photo(int(a,0))),
+        "get_album_artwork_with_online" => bytes_reply("album", int(a,0), &ffi::get_album_artwork_with_online(int(a,0))),
+        "get_artist_photo" => bytes_reply("artist", int(a,0), &ffi::get_artist_photo(int(a,0))),
         "update_track_metadata" => ffi::update_track_metadata(int(a,0), text(a,1)),
         "update_album_metadata" => ffi::update_album_metadata(int(a,0), text(a,1)),
         "write_track_file_tags" => ffi::write_track_file_tags(int(a,0)),

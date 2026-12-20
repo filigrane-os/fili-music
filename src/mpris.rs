@@ -2,6 +2,8 @@
 //!
 //! The window's heartbeat (`Music::tick`) publishes the core's player state; a thread of this module reads it, looks the
 //! current track up when it changes and tells the bus what changed. Commands from the bus go straight to the core.
+// The code zbus generates for the D-Bus methods reads their unused `_` arguments (named as in the interface)
+#![allow(clippy::used_underscore_binding)]
 
 use std::{
     collections::HashMap,
@@ -27,7 +29,7 @@ const NAME_CHECK_EVERY: u32 = 10;
 
 /// Whether the tick number `n` is one where the bus name is claimed again
 fn name_check_due(n: u32) -> bool {
-    n % NAME_CHECK_EVERY == 0
+    n.is_multiple_of(NAME_CHECK_EVERY)
 }
 
 /// What the bus shows, refreshed by the thread of this module
@@ -50,7 +52,7 @@ static STATE: Mutex<Option<Value>> = Mutex::new(None);
 static SHOWN: Mutex<Option<Shown>> = Mutex::new(None);
 static POSITION_US: Mutex<i64> = Mutex::new(0);
 
-/// Called by the heartbeat with the `data` of get_player_state
+/// Called by the heartbeat with the `data` of `get_player_state`
 pub fn publish(state_json: &str) {
     if let Ok(v) = serde_json::from_str::<Value>(state_json) {
         *STATE.lock().unwrap() = Some(v);
@@ -74,6 +76,8 @@ fn spawn(args: &[&str]) {
 struct Root;
 
 #[interface(name = "org.mpris.MediaPlayer2")]
+// D-Bus methods and properties: zbus calls them on the object, used or not
+#[expect(clippy::unused_self)]
 impl Root {
     // The window may be hidden (the player lives on): a new launch shows it, `ctl action quit` ends the program
     fn raise(&self) {
@@ -114,7 +118,21 @@ impl Root {
 
 struct Player;
 
+/// Seconds as microseconds, truncated (`as` saturates: no wrap-around)
+#[allow(clippy::cast_possible_truncation)]
+fn micros(secs: f64) -> i64 {
+    (secs * 1e6) as i64
+}
+
+/// Microseconds (negative: 0) as seconds; the precision lost past 2^52 µs (142 years) does not matter
+#[allow(clippy::cast_precision_loss)]
+fn seconds(us: i64) -> f64 {
+    us.max(0) as f64 / 1e6
+}
+
 #[interface(name = "org.mpris.MediaPlayer2.Player")]
+// D-Bus methods and properties: zbus calls them on the object, used or not
+#[expect(clippy::unused_self)]
 impl Player {
     fn next(&self) {
         core("next_track", "[]");
@@ -137,11 +155,11 @@ impl Player {
         core("stop_playback", "[]");
     }
     fn seek(&self, offset_us: i64) {
-        let to = (*POSITION_US.lock().unwrap() + offset_us).max(0) as f64 / 1e6;
+        let to = seconds(*POSITION_US.lock().unwrap() + offset_us);
         core("seek_to_position", &format!("[{to}]"));
     }
     fn set_position(&self, _track: ObjectPath<'_>, position_us: i64) {
-        core("seek_to_position", &format!("[{}]", position_us.max(0) as f64 / 1e6));
+        core("seek_to_position", &format!("[{}]", seconds(position_us)));
     }
     fn open_uri(&self, _uri: &str) {}
 
@@ -280,10 +298,10 @@ fn compute(prev: &Shown, state: &Value) -> Shown {
     s.has_track = true;
     s.track_id = id;
     if prev.has_track && prev.track_id == id {
-        s.title = prev.title.clone();
-        s.artists = prev.artists.clone();
-        s.album = prev.album.clone();
-        s.art_url = prev.art_url.clone();
+        s.title.clone_from(&prev.title);
+        s.artists.clone_from(&prev.artists);
+        s.album.clone_from(&prev.album);
+        s.art_url.clone_from(&prev.art_url);
         s.length_us = prev.length_us;
         return s;
     }
@@ -308,7 +326,7 @@ pub fn start() {
             .and_then(|b| b.name(NAME))
             .and_then(|b| b.serve_at(PATH, Root))
             .and_then(|b| b.serve_at(PATH, Player))
-            .and_then(|b| b.build())
+            .and_then(zbus::blocking::connection::Builder::build)
         {
             Ok(c) => c,
             Err(e) => {
@@ -322,18 +340,19 @@ pub fn start() {
             tick = tick.wrapping_add(1);
             // The name can be lost (another instance took it, then left): without a new request the player stays invisible
             // to media keys and `playerctl` until restart. Asking again is a no-op while we own it.
-            if name_check_due(tick) {
-                if let Err(e) = conn.request_name(NAME) {
+            if name_check_due(tick)
+                && let Err(e) = conn.request_name(NAME) {
                     log::debug!("mpris: name {NAME} not ours yet: {e}");
                 }
-            }
+            // A copy, so that the lock is not held while the core is asked for the track
             let Some(state) = STATE.lock().unwrap().clone() else { continue };
-            *POSITION_US.lock().unwrap() = (state.get("position").and_then(Value::as_f64).unwrap_or(0.0) * 1e6) as i64;
+            *POSITION_US.lock().unwrap() = micros(state.get("position").and_then(Value::as_f64).unwrap_or(0.0));
             let prev = shown();
             let now = compute(&prev, &state);
             if now == prev {
                 continue;
             }
+            // One copy for the property getters (read from other threads), `now` is still compared below
             *SHOWN.lock().unwrap() = Some(now.clone());
             let mut changed: HashMap<&str, Var<'_>> = HashMap::new();
             if now.status != prev.status {
@@ -345,7 +364,8 @@ pub fn start() {
             if now.shuffle != prev.shuffle {
                 changed.insert("Shuffle", Var::from(now.shuffle));
             }
-            if now.volume != prev.volume {
+            // Any change of the value, exactly
+            if now.volume.to_bits() != prev.volume.to_bits() {
                 changed.insert("Volume", Var::from(now.volume));
             }
             if now.track_id != prev.track_id || now.has_track != prev.has_track || now.art_url != prev.art_url {
