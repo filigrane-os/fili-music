@@ -44,10 +44,12 @@ ApplicationWindow {
     property var confirm: null
     function showTip(owner, text) { tooltip.show(owner, { text: text }); }
     function hideTip(owner) { tooltip.hide(owner); }
-    readonly property bool typing: searchInput.hasFocus || prompt.visible || tagEditor.visible
-    readonly property bool modal: aboutOpen || welcome.visible || prompt.visible || scanner.visible || tagEditor.visible
+    readonly property bool typing: searchInput.hasFocus || prompt.visible || tagEditor.visible || sharePassword.visible
+    readonly property bool modal: aboutOpen || welcome.visible || prompt.visible || scanner.visible || tagEditor.visible || sharePassword.visible
     readonly property bool headerShown: showHeader || searchInput.hasFocus || query !== ""
-    readonly property bool footerShown: showFooter || message !== "" || confirm !== null || scanner.scanning || scanner.fetching
+    readonly property bool footerShown: showFooter || message !== "" || confirm !== null || scanner.scanning || scanner.fetching || Store.connectingText !== "" || shareFailure !== null
+    // A network folder of the library that could not be connected: told in the footer with Retry until the user answers
+    readonly property var shareFailure: Store.failures.length > 0 ? Store.failures[Store.failures.length - 1] : null
 
     readonly property var views: [
         { id: "search", label: Fili.tr("Search"), glyph: "" },
@@ -200,6 +202,8 @@ ApplicationWindow {
         loadStats();
         Store.refreshQueue();
         Music.tick();
+        // The network folders of the library (a NAS share) are connected now, not when Casier happens to open them
+        Store.connectMissing();
         // `fili-music FILE…`: the files of the command line play
         Store.openFiles(Store.call("take_pending_files"));
         // First launch: the welcome card, then an empty library starts with the scanner
@@ -249,6 +253,9 @@ ApplicationWindow {
         }
         function onTagEditorRequested(mode, ids) {
             tagEditor.open(mode, ids);
+        }
+        function onPasswordNeeded(target, label, message) {
+            sharePassword.ask(target, label, message);
         }
     }
     Connections {
@@ -899,22 +906,48 @@ ApplicationWindow {
                 }
             }
         }
-        // An error or a notice
+        // A network folder that could not be connected: the reason, Ignore and Retry (the default) on the right
+        Item {
+            anchors { fill: parent; topMargin: 1 }
+            visible: win.confirm === null && win.shareFailure !== null
+            Text {
+                anchors { left: parent.left; leftMargin: FiliTheme.margin; right: ignoreShare.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
+                elide: Text.ElideRight
+                text: win.shareFailure ? Fili.tr("Cannot connect to “%1”: %2").arg(win.shareFailure.label).arg(win.shareFailure.message) : ""
+                font.family: FiliTheme.font
+                font.pixelSize: FiliTheme.sizeSmall
+                color: FiliTheme.danger
+            }
+            FiliButton {
+                id: ignoreShare
+                anchors { right: retryShare.left; rightMargin: FiliTheme.space1; verticalCenter: parent.verticalCenter }
+                label: Fili.tr("Ignore")
+                onClicked: Store.dismissShare(win.shareFailure.label)
+            }
+            FiliButton {
+                id: retryShare
+                anchors { right: parent.right; rightMargin: FiliTheme.margin - FiliTheme.space3; verticalCenter: parent.verticalCenter }
+                label: Fili.tr("Retry")
+                primary: true
+                onClicked: Store.retryShare(win.shareFailure.label)
+            }
+        }
+        // An error or a notice, else a network folder being connected
         Text {
             anchors { fill: parent; leftMargin: FiliTheme.space3; rightMargin: FiliTheme.space3; topMargin: 1 }
-            visible: win.confirm === null && win.message !== ""
+            visible: win.confirm === null && win.shareFailure === null && (win.message !== "" || Store.connectingText !== "")
             verticalAlignment: Text.AlignVCenter
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideMiddle
-            text: win.message
+            text: win.message !== "" ? win.message : Store.connectingText
             font.family: FiliTheme.font
             font.pixelSize: FiliTheme.sizeSmall
-            color: win.failed ? FiliTheme.danger : FiliTheme.textSecondary
+            color: win.message !== "" && win.failed ? FiliTheme.danger : FiliTheme.textSecondary
             MouseArea { anchors.fill: parent; onClicked: win.message = "" }
         }
         Text {
             anchors { left: parent.left; leftMargin: FiliTheme.margin; right: parent.horizontalCenter; top: parent.top; topMargin: 1; bottom: parent.bottom }
-            visible: win.confirm === null && win.message === ""
+            visible: win.confirm === null && win.shareFailure === null && win.message === "" && Store.connectingText === ""
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             text: win.stats.track_count + " " + Fili.tr("tracks") + " · " + win.stats.album_count + " " + Fili.tr("albums") + " · " + win.stats.artist_count + " " + Fili.tr("artists") + " · " + Store.longDuration(win.stats.total_duration_seconds)
@@ -924,7 +957,7 @@ ApplicationWindow {
         }
         Text {
             anchors { right: parent.right; rightMargin: FiliTheme.margin; left: parent.horizontalCenter; top: parent.top; topMargin: 1; bottom: parent.bottom }
-            visible: win.confirm === null && win.message === ""
+            visible: win.confirm === null && win.shareFailure === null && win.message === "" && Store.connectingText === ""
             verticalAlignment: Text.AlignVCenter
             horizontalAlignment: Text.AlignRight
             elide: Text.ElideMiddle
@@ -990,6 +1023,9 @@ ApplicationWindow {
     }
     TagEditor {
         id: tagEditor
+    }
+    SharePasswordDialog {
+        id: sharePassword
     }
     WelcomeDialog {
         id: welcome

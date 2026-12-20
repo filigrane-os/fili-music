@@ -8,6 +8,7 @@ mod i18n;
 mod logs;
 mod mpris;
 mod music;
+mod netmount;
 mod theme;
 mod window;
 

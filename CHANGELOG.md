@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Network folders: Baladeur connects the NAS share of the library itself (at launch, before playing, before a scan) instead of waiting for Casier to mount it. It uses `gio mount` and the password kept in the keyring (the same entry as Casier's), asks for it in a dialog when there is none, shows "Connecting to…" in the footer and a failure with Retry. Network folders are remembered by their `smb://` address, not by the gvfs folder that only exists while they are mounted.
+
 ## 0.9.3
 
 - Fixed: media keys, `playerctl` and the bar module found no player when Baladeur had lost its MPRIS bus name (another instance took it and left); the name is now claimed again every few seconds.
