@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 - Network folders: Baladeur connects the NAS share of the library itself (at launch, before playing, before a scan) instead of waiting for Casier to mount it. It uses `gio mount` and the password kept in the keyring (the same entry as Casier's), asks for it in a dialog when there is none, shows "Connecting to…" in the footer and a failure with Retry. Network folders are remembered by their `smb://` address, not by the gvfs folder that only exists while they are mounted.
 
