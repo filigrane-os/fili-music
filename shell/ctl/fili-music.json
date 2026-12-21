@@ -268,5 +268,21 @@
     {
       "name": "show"
     }
+  ],
+  "views": [
+    {
+      "name": "albums",
+      "label": "Albums",
+      "ctl": [
+        "action view-albums"
+      ]
+    },
+    {
+      "name": "artists",
+      "label": "Artists",
+      "ctl": [
+        "action view-artists"
+      ]
+    }
   ]
 }
