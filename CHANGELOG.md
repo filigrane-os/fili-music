@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0
+
+- Themes may bring ornaments ([decor] of the theme file, see the noel theme): snow, a frame and figures around the window, in the sidebar, on dialogs and buttons. A window that is already open takes them, and gives them back, when the theme changes. Nothing changes under a theme without them (fili-ui kit v0.43.1).
+- Menus open at the pointer when the theme insets the content of the window.
+- Its views can be opened by Disposition (`views` in the ctl catalog).
+
 ## 0.10.0
 
 - Network folders: Baladeur connects the NAS share of the library itself (at launch, before playing, before a scan) instead of waiting for Casier to mount it. It uses `gio mount` and the password kept in the keyring (the same entry as Casier's), asks for it in a dialog when there is none, shows "Connecting to…" in the footer and a failure with Retry. Network folders are remembered by their `smb://` address, not by the gvfs folder that only exists while they are mounted.
