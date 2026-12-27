@@ -246,7 +246,9 @@ ApplicationWindow {
         }
         function onMenuRequested(x, y, items, handler) {
             win.menuHandler = handler;
-            menu.open(x, y, items);
+            // A point of the window: a theme may inset the content ([decor] window_top, window_frame), where the menu is
+            const p = menu.mapFromItem(null, x, y);
+            menu.open(p.x, p.y, items);
         }
         function onNotice(text, bad) {
             win.say(text, bad);
